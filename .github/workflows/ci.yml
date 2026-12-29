@@ -62,7 +62,7 @@ jobs:
         run: |
           Packaging/build.sh "$RUNNER_TEMP/distribution"
           cd "$RUNNER_TEMP/distribution"
-          xcrun lipo -verify_arch arm64 PDFPair.app/Contents/MacOS/PDFPair
+          xcrun lipo PDFPair.app/Contents/MacOS/PDFPair -verify_arch arm64
           shasum -a 256 -c SHA256SUMS
 
       - name: Stage the verified assets

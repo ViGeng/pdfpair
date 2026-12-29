@@ -131,3 +131,7 @@ Both Debug and Release passed 130 tests with fictional inputs. The tests cover u
 ## Release test startup on macOS CI | 2026-12-29 21:54 UTC
 
 The first hosted run passed 130 Debug tests. Swift 6.3.3 linked the optimized test bundle but produced no test results before cancellation. The release step now runs Swift Testing with Swift Build in its own scratch directory. It enforces a timeout and checks for a successful nonempty test run. The explicit local runner passed all 130 tests.
+
+## Apple silicon packaging check | 2026-12-29 22:00 UTC
+
+Both test configurations passed all 130 tests on GitHub. The runner verified the DMG and ZIP, but its Xcode 26.6 lipo command interpreted the file name as another architecture. The workflow now puts the executable before the architecture list. A local check accepted arm64 and rejected x86_64 on the same release binary.

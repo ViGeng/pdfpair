@@ -119,7 +119,7 @@ The [build 9 trial](CHANGELOG.md) used both Finder actions with the installed ap
 
 ## Continuous integration and releases
 
-[GitHub Actions](https://github.com/ViGeng/pdfpair/actions/workflows/ci.yml) checks pull requests and pushes to main on an Apple silicon Mac. It runs lint, tests Debug and Release, and verifies both archives. To release a tested commit, increment the version and build in `Packaging/Info.plist` and push a matching `vX.Y.Z` tag. The release job publishes the verified archives, Chinese guide and checksums. The [tap workflow](https://github.com/ViGeng/homebrew-tap/actions/workflows/update-pdfpair.yml) checks for stable releases hourly. It verifies the ZIP checksum before updating the cask. Maintainers can also run the workflow manually.
+[GitHub Actions](https://github.com/ViGeng/pdfpair/actions/workflows/ci.yml) checks pull requests and pushes to main on an Apple silicon Mac. It runs lint, tests Debug and Release, checks the executable for arm64 support and verifies both archives. To release a tested commit, increment the version and build in `Packaging/Info.plist` and push a matching `vX.Y.Z` tag. The release job publishes the verified archives, Chinese guide and checksums. The [tap workflow](https://github.com/ViGeng/homebrew-tap/actions/workflows/update-pdfpair.yml) checks for stable releases hourly. It verifies the ZIP checksum before updating the cask. Maintainers can also run the workflow manually.
 
 ## Local packaging
 
