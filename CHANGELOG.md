@@ -127,3 +127,7 @@ The plan was to publish the tested build for Apple silicon and keep the configur
 The plan was to make 1.1.0 (build 10) configurable without recompiling and preserve the connection across Homebrew upgrades. The app and Finder share the saved base URL, model and permission. The API key remains in the local Keychain. A new base URL requires a new key. A migrated build 9 connection can use the original Keychain record and request options.
 
 Both Debug and Release passed 130 tests with fictional inputs. The tests cover unconfigured launches, connection changes, permission revocation, preference reloads, a Finder export after relaunch and an HTTP loopback request. The release workflow checks pull requests and main, then publishes verified archives on matching version tags. The Homebrew tap has a separate scheduled update workflow.
+
+## Release test startup on macOS CI | 2026-12-29 21:54 UTC
+
+The first hosted run passed 130 Debug tests. Swift 6.3.3 linked the optimized test bundle but produced no test results before cancellation. The release step now runs Swift Testing with Swift Build in its own scratch directory. It enforces a timeout and checks for a successful nonempty test run. The explicit local runner passed all 130 tests.

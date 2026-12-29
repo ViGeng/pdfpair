@@ -100,7 +100,7 @@ Use Xcode command line tools with Swift 6. The app uses system frameworks and th
 ```sh
 xcrun swift build
 xcrun swift test
-xcrun swift test -c release
+xcrun swift test -c release --build-system swiftbuild --disable-xctest
 xcrun swift-format lint --strict --recursive Sources/PDFPairApp Tests/PDFPairAppTests Packaging/Icon.swift
 plutil -lint Packaging/Info.plist Packaging/*.lproj/ServicesMenu.strings
 plutil -lint Packaging/*.workflow/Contents/{Info.plist,document.wflow} Packaging/*.workflow/Contents/Resources/*.lproj/ServicesMenu.strings

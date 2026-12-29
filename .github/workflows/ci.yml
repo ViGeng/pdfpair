@@ -52,7 +52,11 @@ jobs:
         run: xcrun swift test
 
       - name: Test the release build
-        run: xcrun swift test -c release
+        timeout-minutes: 6
+        run: |
+          xcrun swift test -c release --build-system swiftbuild --disable-xctest \
+            --scratch-path "$RUNNER_TEMP/ReleaseTests" 2>&1 | tee "$RUNNER_TEMP/release-tests.log"
+          grep -Eq 'Test run with [1-9][0-9]* tests? .*passed' "$RUNNER_TEMP/release-tests.log"
 
       - name: Build and verify the distribution
         run: |
