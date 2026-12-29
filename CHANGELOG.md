@@ -89,3 +89,35 @@ An isolated public build passed all 93 tests in both Debug and Release. The test
 The plan for [#4](https://github.com/ViGeng/pdfpair/issues/4) was to let readers print or view a translation at the original page size. Version 1.0.0 build 6 keeps side-by-side output as the default. The new layout omits the extra original page and keeps the existing translation placement, fallback content and warnings. Both the offline example and the document review use the selected layout. Changing it invalidates a prior confirmation. Translation-only filenames add ` - translation` before any collision number.
 
 The isolated public build passed all 96 tests in Debug and Release. The tests cover rotated and cropped pages, page order, fallback warnings, stale confirmation and file collisions. The signed app exported both layouts in English and Simplified Chinese. At 72 dpi, each 595 × 842 point example matched the translated half of its 1190 × 842 point counterpart pixel for pixel. Text extraction found the German heading only in the paired examples. The DMG and ZIP passed verification. The tests used synthetic input and did not contact the lab service.
+
+## English input for Simplified Chinese | 2026-12-29 19:17 UTC
+
+The plan was to reproduce a validation failure when translating the English example back into Chinese and preserve the existing checks on numeric fields. Build 6 treated the day and year in `15 May 2030` as separate numbers. An offline replay rejected a reply that put the year first. The original service response was unavailable, so the exact cause of the reported failure remains unconfirmed.
+
+Build 7 keeps English dates together through translation and rendering. The Chinese translation prompt and file picker hint now cover German and English input. The client also checks common English payment instructions, inclusive deadlines and negation. An isolated build passed all 102 tests in Debug and Release. A simulated response produced a one-page Chinese PDF from the build 6 English example. The signed local preview opened the same source with **Translation only** selected. The checks did not contact the lab service.
+
+## Chinese input for English and validation messages | 2026-12-29 19:42 UTC
+
+The plan was to translate the Chinese example back into English and identify the cause of future validation failures without exposing document text. In an offline replay, build 7 masked the year, month and day separately and rejected an English reply that put the day first. PDFKit also combined two widely separated table headings. The original service response was unavailable.
+
+Build 8 keeps recognized Chinese dates together and separates table cells when the glyph positions show a wide gap. The English prompt now covers German and Chinese. The client checks common Chinese transfer requests, inclusive payment deadlines and negations. Validation messages distinguish reply format and block mapping failures from failed checks on individual blocks. The latter identify the page, block and type of check.
+
+The isolated Debug and Release builds each passed 112 tests. A separate replay of the exact fictional Chinese PDF with simulated replies produced both English layouts. The amounts and dates matched the source, and the two column headings remained separate. The signed local preview opened that PDF with **English** and **Translation only** selected. The checks stopped before sending a request to the lab service.
+
+## Installed build 8 and live translation check | 2026-12-29 21:00 UTC
+
+The plan was to identify the failing application and repeat the same English-to-Chinese translation with the installed build. The window showed the English example from the build 8 folder, but the running executable was the installed build 6. The earlier preview launches had left that installation unchanged. The exact validation failure in the older service response remains unknown.
+
+The signed build 8 replaced build 6 in Applications. Its executable matched the tested candidate, and Launch Services preferred the installed bundle for the Quick Action. One authorized translation through the app and TUM service produced an A4 page on the first attempt. Text extraction and visual inspection confirmed the table columns, signed credit and total. The inclusive payment deadline and both negative instructions retained their meaning. The source file hash stayed unchanged. No online retries were needed.
+
+## Connection permission and background Finder translation | 2026-12-29 21:23 UTC
+
+The plan was to move permission for remote translation into connection settings and let Finder translate one or more PDFs without opening a window. Build 9 remembers permission for the current server and model. Users can revoke it without deleting the saved key. The app and both Finder actions use the last layout selected in the app. The initial layout is **Translation only**.
+
+The two new workflows replace the old **Translate PDF** Quick Action. They call the installed executable directly and save a separate file beside each source. A batch keeps successful outputs if a later document fails. The isolated Debug and Release builds each passed 120 tests. The DMG and ZIP passed verification. In an offline Automator test, each workflow processed two fictional PDFs and saved two translations.
+
+The installed build 9 executable matched the tested candidate. Both installed workflows matched their packaged sources. With permission enabled for the existing connection, Finder translated an English notice into Simplified Chinese while the app was open. macOS requested Keychain access on that first run. After the app quit, Finder translated a Chinese notice into English. Neither action brought up a PDFPair window. Both live translations succeeded on the first attempt. Each output was a single A4 page with the expected amounts and payment deadline. Both source hashes stayed unchanged.
+
+## Public release 1.0.0 (build 9) | 2026-12-29 21:30 UTC
+
+The plan was to publish the tested build for Apple silicon and keep the configured lab installation separate. The public download instructions now explain the offline example before setup. A clean Git export excluded the private server configuration. The mounted DMG and extracted ZIP contained identical signed app bundles and both Finder workflows. The executable contained the public placeholder. The release checksum file covers both archives and the Chinese guide.

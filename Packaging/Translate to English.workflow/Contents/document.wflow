@@ -22,9 +22,9 @@
             <key>BundleIdentifier</key><string>com.apple.RunShellScript</string>
             <key>CFBundleVersion</key><string>2.0.3</string>
             <key>Class Name</key><string>RunShellScriptAction</string>
-            <key>InputUUID</key><string>86C89613-FF37-48B3-9878-D3A359C5A1BF</string>
-            <key>OutputUUID</key><string>A279A2E0-5ADD-46DF-9D50-3976C22F0AB7</string>
-            <key>UUID</key><string>D908A8AA-1DC3-4BEA-9AD0-858B5C8DB9D5</string>
+            <key>InputUUID</key><string>CBEF76AD-F52E-4840-A80C-55FB8B325827</string>
+            <key>OutputUUID</key><string>9D8F4A72-8504-4BAE-9DA5-A4F79E1D1CE8</string>
+            <key>UUID</key><string>934C7E04-710B-4708-AF5A-066357943433</string>
             <key>ActionParameters</key>
             <dict>
                 <key>CheckedForUserDefaultShell</key><true/>
@@ -32,15 +32,22 @@
                 <key>shell</key><string>/bin/bash</string>
                 <key>source</key><string/>
                 <key>COMMAND_STRING</key>
-                <string>if [[ $# != 1 || $1 != /*.[pP][dD][fF] || ! -f $1 || ! -r $1 || -L $1 ]]; then
-    echo "Select one readable PDF file in Finder. 请在访达中选择一个可读取的 PDF 文件。" &gt;&amp;2
+                <string>invalid_selection() {
+    echo "Select one or more readable PDF files in Finder. 请在访达中选择一个或多个可读取的 PDF 文件。" &gt;&amp;2
     exit 64
-fi
+}
 
-if ! /usr/bin/open -b com.weigeng.pdfpair "$1" 2&gt;/dev/null; then
-    echo "PDFPair could not open this file. Install and launch PDFPair, then try again. PDFPair 无法打开此文件。请安装并启动 PDFPair 后重试。" &gt;&amp;2
-    exit 1
-fi</string>
+[[ $# -gt 0 ]] || invalid_selection
+for file in "$@"; do
+    [[ $file == /*.[pP][dD][fF] &amp;&amp; -f $file &amp;&amp; -r $file &amp;&amp; ! -L $file ]] || invalid_selection
+done
+
+binary=/Applications/PDFPair.app/Contents/MacOS/PDFPair
+if [[ ! -f $binary || ! -x $binary ]]; then
+    echo "Install PDFPair in Applications and try again. 请将 PDFPair 安装到「应用程序」后重试。" &gt;&amp;2
+    exit 69
+fi
+exec "$binary" --quick-translate en "$@" &gt;/dev/null</string>
             </dict>
         </dict>
     </dict></array>

@@ -5,6 +5,13 @@ import PairCore
 struct Entry {
   static func main() async {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.contains("--quick-translate") {
+      if let error = await QuickTranslation.run(arguments, workspace: liveModel()) {
+        FileHandle.standardError.write(Data((error + "\n").utf8))
+        exit(EXIT_FAILURE)
+      }
+      return
+    }
     if arguments.contains(where: { $0.hasPrefix("--demo-pdf") }) {
       guard let demo = diagnosticOptions(arguments), isatty(STDOUT_FILENO) == 0 else {
         exit(EX_USAGE)

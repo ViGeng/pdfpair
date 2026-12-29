@@ -165,6 +165,7 @@ struct PageLayout {
         // PDFKit sometimes joins two cells at a leading sign without a space.
         // Split candidates here and rejoin them below unless geometry shows a gap.
         let words = try NSRegularExpression(pattern: #"\S+?(?=\s|[-−–﹣－+＋]\d|$)"#)
+        let cells = try NSRegularExpression(pattern: #"\S+?(?=\s|[-−–﹣－+＋]\d|(?<=\p{Han})\p{Han}|$)"#)
         var lines = [SourceLine]()
         var covered = IndexSet()
         for line in selection.selectionsByLine() {
@@ -208,23 +209,32 @@ struct PageLayout {
                         SourceLine(text: text, bounds: bounds, size: size, bold: bold, color: color ?? .black))
                 }
 
-                // PDFKit can put widely separated cells into a single selection.
-                for match in words.matches(in: source as String, range: range) {
+                // PDFKit may join Han cells without a space. Only examine individual characters
+                // when the selection is unusually wide even for full-width text.
+                var tokens = words
+                if range.length > 1, let styles, styles.length == source.length,
+                    let font = styles.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont,
+                    line.bounds(for: page).width > CGFloat(range.length + 1) * font.pointSize
+                {
+                    tokens = cells
+                }
+                for match in tokens.matches(in: source as String, range: range) {
                     guard var word = page.selection(for: match.range)?.bounds(for: page), !word.isEmpty else {
                         issue = true
                         continue
                     }
                     var gap = 0.85 * max(bounds.height, word.height)
                     let start = match.range.location
-                    if let styles, styles.length == source.length,
-                        "-−–﹣－+＋".contains(source.substring(with: NSRange(location: start, length: 1))),
-                        let font = styles.attribute(.font, at: start, effectiveRange: nil) as? NSFont
-                    {
-                        // PDFKit can apply a taller CJK neighbor's line height to Latin digits.
-                        gap = 0.55 * font.pointSize
+                    if let styles, styles.length == source.length {
+                        let signed = "-−–﹣－+＋".contains(source.substring(with: NSRange(location: start, length: 1)))
+                        if signed, let font = styles.attribute(.font, at: start, effectiveRange: nil) as? NSFont {
+                            // PDFKit can apply a taller CJK neighbor's line height to Latin digits.
+                            gap = 0.55 * font.pointSize
+                        }
                         if let current = segment, NSMaxRange(current) == start {
                             restoreGap(
-                                at: start, page: page, styles: styles, gap: gap, left: &bounds, right: &word)
+                                at: start, page: page, styles: styles, gap: gap, signed: signed,
+                                left: &bounds, right: &word)
                         }
                     }
                     if let current = segment, word.minX >= bounds.minX - 1,
@@ -255,7 +265,7 @@ struct PageLayout {
     // PDFKit distributes the blank space across the two adjacent selection
     // rectangles. The outer edges and the font advances still locate both glyphs.
     private static func restoreGap(
-        at index: Int, page: PDFPage, styles: NSAttributedString, gap: CGFloat, left: inout CGRect,
+        at index: Int, page: PDFPage, styles: NSAttributedString, gap: CGFloat, signed: Bool, left: inout CGRect,
         right: inout CGRect
     ) {
         func glyph(at offset: Int) -> (box: CGRect, advance: CGFloat)? {
@@ -266,9 +276,12 @@ struct PageLayout {
             let character = (styles.string as NSString).substring(with: range)
             return (box, (character as NSString).size(withAttributes: [.font: font]).width)
         }
-        guard let last = glyph(at: index - 1), let sign = glyph(at: index) else { return }
+        guard let last = glyph(at: index - 1), let next = glyph(at: index) else { return }
+        // A single stretched Han character also touches a normal neighbor inside its own word.
+        guard signed || (last.box.width > last.advance + gap / 4 && next.box.width > next.advance + gap / 4)
+        else { return }
         let end = last.box.minX + last.advance
-        let start = sign.box.maxX - sign.advance
+        let start = next.box.maxX - next.advance
         guard start - end >= gap,
             end > left.minX, start < right.maxX
         else { return }

@@ -24,6 +24,14 @@ struct ProtectedRow {
     private let literals: [Literal]
     private let sourceLetters: Int
 
+    // Chinese prose often touches a date or an invoice ID without a word boundary.
+    private static let identifier: String = {
+        let letter = #"[\p{L}&&[^\p{Han}]]"#
+        let part = #"(?:\#(letter)|[\d_])"#
+        let stem = #"(?:\#(part)|[-/])*"#
+        return #"(?:\b|(?<=\p{Han}))(?=\#(stem)\d)(?=\#(stem)\#(letter))\#(part)+(?:[./-]\#(part)+)*"#
+    }()
+
     // Specific formats take priority over the general number rule. Keep the matched
     // substrings verbatim, including nonbreaking spaces and Unicode minus signs.
     private static let literal = try? NSRegularExpression(
@@ -37,7 +45,7 @@ struct ProtectedRow {
             #"\b(?:\p{Lu}[\p{L}-]*\h+){0,2}\p{Lu}[\p{L}-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|Straße|Weg|Platz)\h+\d+[\p{L}]?(?:[-/]\d+)?"#,
             #"\bDE\d{2}(?:\h?\d{4}){4}\h?\d{2}\b"#,
             #"\b[A-Z]{2}\d{2}(?:\h?[A-Z0-9]{4}){2,7}(?:\h?[A-Z0-9]{1,3})?\b"#,
-            #"\b(?=[\p{L}\d_/-]*\d)(?=[\p{L}\d_/-]*\p{L})[\p{L}\d_]+(?:[./-][\p{L}\d_]+)*"#,
+            identifier,
             #"\b[A-Z]{2,}(?:[-/][A-Z]+)+\b"#,
             #"(?:€\h*|EUR\h+)?(?:[+−–﹣－-]\h*)?\d+(?:[.,:/-]\d+|\h\d{3}\b)*(?:\h*(?:€|EUR\b|%|‰))?"#,
             #"\bEUR\b"#,
@@ -170,7 +178,7 @@ struct ProtectedRow {
         return "literal"
     }
 
-    func restore(_ output: String, target: TargetLanguage) throws -> String {
+    func restore(_ output: String, target: TargetLanguage) throws(TranslationCheck) -> String {
         var rest = output[...]
         var restored = ""
         var prose = ""
@@ -181,7 +189,7 @@ struct ProtectedRow {
             guard let range = output.range(of: literal.marker, options: .literal),
                 range.lowerBound >= (lastPosition[kind] ?? output.startIndex)
             else {
-                throw PairError.invalidResponse
+                throw .fields
             }
             lastPosition[kind] = range.upperBound
             matches.append((range, index))
@@ -190,17 +198,10 @@ struct ProtectedRow {
         for (range, index) in matches.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
             let value = literals[index].render(target)
             let prefix = rest[..<range.lowerBound]
-            if input.kinds[index] == "date",
-                input.text.localizedCaseInsensitiveContains("bis zum " + literals[index].marker)
-            {
-                let inclusive =
-                    target == .chinese
-                    ? #"(最迟将?于|截至|不晚于|最晚将?于)\s*$"# : #"(?i)\b(by|no later than|on or before|through|until)\s*$"#
-                guard String(prefix).matches(inclusive),
-                    !String(output[range.upperBound...]).matches(#"^\s*日?前"#)
-                else {
-                    throw PairError.invalidResponse
-                }
+            if input.kinds[index] == "date" {
+                try checkDeadline(
+                    literals[index].marker, prefix: String(prefix),
+                    suffix: String(output[range.upperBound...]), target: target)
             }
             let dateSeparator =
                 previousKind == "date" && input.kinds[index] == "date"
@@ -209,7 +210,7 @@ struct ProtectedRow {
                 && (String(prefix).matches(#"[+−–±＋－-]\s*$"#)
                     || (previousKind != nil && String(prefix).matches(#"^[+−±＋－-]"#)))
             {
-                throw PairError.invalidResponse
+                throw .fields
             }
             restored += prefix + value
             prose += prefix + " "
@@ -217,7 +218,7 @@ struct ProtectedRow {
             previousKind = input.kinds[index]
         }
         if previousKind != nil, let first = rest.first, "+-−±＋－".contains(first) {
-            throw PairError.invalidResponse
+            throw .fields
         }
         restored += rest
         prose += rest
@@ -232,29 +233,55 @@ struct ProtectedRow {
         if paragraph, !prose.matches(#"[.!?。！？,，;；]\s*\S"#),
             letters * (target == .chinese ? 5 : 2) < sourceLetters
         {
-            throw PairError.invalidResponse
+            throw .content
         }
-        guard letters * compressionLimit >= sourceLetters,
-            !prose.contains("[["), !prose.contains("]]"),
+        guard !prose.contains("[["), !prose.contains("]]"),
             prose.rangeOfCharacter(from: .decimalDigits) == nil,
             !prose.contains(where: { "€$£¥%‰％".contains($0) }),
-            !prose.matches(#"(?i)\bEUR\b"#),
+            !prose.matches(#"(?i)\bEUR\b"#)
+        else { throw .fields }
+        guard letters * compressionLimit >= sourceLetters,
             unchangedName || prose.matches(target == .chinese ? #"\p{Han}"# : #"[a-zA-Z]"#),
             !output.contains("…") || block.text.contains("…"),
             !output.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("...")
                 || block.text.hasSuffix("...")
-        else { throw PairError.invalidResponse }
+        else { throw .content }
         try checkPayments(output, target: target)
         try checkMeaning(prose, target: target)
         return restored.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private func checkDeadline(_ marker: String, prefix: String, suffix: String, target: TargetLanguage)
+        throws(TranslationCheck)
+    {
+        let escaped = NSRegularExpression.escapedPattern(for: marker)
+        let paymentDue =
+            target == .chinese
+            && input.text.matches(#"(?i)\bpayment\s+(?:is\s+)?due\s+by\s+"# + escaped)
+        let chineseDeadline = target == .english && input.text.matches(#"(?:最迟|最晚|不晚)于\s*"# + escaped)
+        guard paymentDue || chineseDeadline || input.text.localizedCaseInsensitiveContains("bis zum " + marker)
+        else { return }
+        let inclusive =
+            target == .chinese
+            ? #"(最迟将?于|截至|不晚于|最晚将?于)\s*$"# : #"(?i)\b(by|no later than|on or before|through|until)\s*$"#
+        let explicitDeadline =
+            (paymentDue
+                && (prefix.matches(#"(?:截止(?:日期?)?|到期日|最后期限|最[迟晚]应?[于在])\s*[为是：:]?\s*$"#)
+                    || suffix.matches(#"^\s*(?:或之前|或更早|（含当日）)"#)))
+            || (chineseDeadline
+                && (prefix.matches(#"(?i)\b(?:due(?: on)?|deadline is)\s*$"#)
+                    || suffix.matches(#"(?i)^\s+at the latest\b"#)))
+        guard prefix.matches(inclusive) || explicitDeadline,
+            !suffix.matches(#"^\s*日?前"#), !(paymentDue && suffix.matches(#"^\s*(?:之前|之后|以后|后)"#))
+        else { throw .meaning }
+    }
+
     // These are conservative omission checks for high-impact terms. They cannot
     // establish the overall semantic accuracy of a translation.
-    private func checkMeaning(_ prose: String, target: TargetLanguage) throws {
-        for (german, chinese, english) in Self.guards where input.text.matches(german) {
+    private func checkMeaning(_ prose: String, target: TargetLanguage) throws(TranslationCheck) {
+        for (source, chinese, english) in Self.guards where input.text.matches(source) {
             guard prose.matches(target == .chinese ? chinese : english) else {
-                throw PairError.invalidResponse
+                throw .meaning
             }
         }
         if input.text.matches(#"(?i)\b(?:nicht|kein(?:e|em|en|er|es)?)\b"#) {
@@ -265,13 +292,13 @@ struct ProtectedRow {
             let equivalent =
                 target == .english && input.text.matches(#"(?i)\bänder\w*[^.!?]*\bnicht\b"#)
                 && prose.matches(#"(?i)\b(?:stay|remain)\w* the same\b"#)
-            guard equivalent || prose.matches(negative) else { throw PairError.invalidResponse }
+            guard equivalent || prose.matches(negative) else { throw .meaning }
             if input.text.matches(#"(?i)\b(?:nicht|kein\w*)\b[^.!?]*[.!?]\s+[^.!?]*\b(?:nicht|kein\w*)\b"#),
                 !equivalent
             {
                 guard let regex = try? NSRegularExpression(pattern: negative),
                     regex.numberOfMatches(in: prose, range: NSRange(prose.startIndex..., in: prose)) >= 2
-                else { throw PairError.invalidResponse }
+                else { throw .meaning }
             }
         }
         try checkDurations(prose, target: target)
@@ -282,13 +309,13 @@ struct ProtectedRow {
                 target == .chinese
                 ? #"(?:而非|不是|不以|并非|而不是).{0,6}(?:收到|收件|收讫|送达|到达|签收)"#
                 : #"(?i)\bnot (?:the )?(?:date of )?(?:receipt|delivery|arrival|received)\b"#
-            guard !prose.matches(negatedReceipt) else { throw PairError.invalidResponse }
+            guard !prose.matches(negatedReceipt) else { throw .meaning }
         }
     }
 
     // Line spacing can merge unrelated transactions. Use each amount's marker to
     // locate its own clause on both sides, even if the translation moves a date.
-    private func checkPayments(_ output: String, target: TargetLanguage) throws {
+    private func checkPayments(_ output: String, target: TargetLanguage) throws(TranslationCheck) {
         let amounts = literals.indices.filter { input.kinds[$0] == "amount" }
         guard !amounts.isEmpty else {
             try checkDirection(input.text, output, target: target)
@@ -301,15 +328,33 @@ struct ProtectedRow {
             let marker = literals[index].marker
             guard let source = sourceClauses.first(where: { $0.contains(marker) }),
                 let translation = translatedClauses.first(where: { $0.contains(marker) })
-            else { throw PairError.invalidResponse }
+            else { throw .meaning }
             try checkDirection(String(source), String(translation), target: target)
         }
     }
 
     // A deadline such as "no later than" does not negate the payment.
-    private func checkDirection(_ source: String, _ prose: String, target: TargetLanguage) throws {
+    private func checkDirection(_ source: String, _ prose: String, target: TargetLanguage) throws(TranslationCheck) {
         let chinese = target == .chinese
-        if source.matches(#"(?i)\b(?:zahlen Sie|überweisen Sie|zu zahlen|zu entrichten|Zahlung fällig)\b"#),
+        let paymentRequest =
+            chinese && input.kinds.contains("amount")
+            && source.matches(#"(?i)\bplease\s+(?:pay|transfer)\b"#)
+        if paymentRequest {
+            guard prose.matches("付|缴|交款|转账|汇款|打款|转款|划款|汇入|转入|结清|汇出|转出"),
+                !prose.matches(#"退款|退还|返还|(?:勿|无[须需]|不[必要用得应需能])向"#)
+            else { throw .meaning }
+        }
+        let germanRequest = source.matches(
+            #"(?i)\b(?:zahlen Sie|überweisen Sie|zu zahlen|zu entrichten|Zahlung fällig)\b"#)
+        let chineseRequest =
+            target == .english
+            && source.matches(#"请您?\s*(?:(?:最迟|最晚|不晚)于\s*\[\[P\d+V\d+\]\]\s*)?(?:付款|支付|转账|汇款)"#)
+        if chineseRequest {
+            guard prose.matches(#"(?i)\b(?:pay|payment|paid|transfer|send|remit|wire|settle)\b"#),
+                !prose.matches(#"(?i)\b(?:refund\w*|reimburs\w*|(?:pay|transfer|send|remit|wire)\b[^.!?;]*\bto you)\b"#)
+            else { throw .meaning }
+        }
+        if paymentRequest || germanRequest || chineseRequest,
             !source.matches(#"(?i)\b(?:nicht\w*|kein\w*|niemals|ohne)\b"#)
         {
             let negated =
@@ -320,7 +365,7 @@ struct ProtectedRow {
                 chinese
                 ? #"(?:我们|我方|本公司)(?:将|会)?(?:[向给][您你](?:支付|付款|转账)|支付给[您你])|[您你]将收到"#
                 : #"(?i)\b(?:we(?: will| shall|['’]ll)? (?:pay|transfer to) you|you (?:will receive|will be paid))\b"#
-            guard !prose.matches(negated), !prose.matches(reversed) else { throw PairError.invalidResponse }
+            guard !prose.matches(negated), !prose.matches(reversed) else { throw .meaning }
         }
         if source.matches(#"(?i)\bGuthaben\s*[:：]?\s*(?:\[\[P\d+V\d+\]\])?[.!]?\s*$"#)
             || (input.kinds.contains("amount") && source.matches(#"(?i)\b(?:erhält|bekommt)\b"#))
@@ -329,7 +374,7 @@ struct ProtectedRow {
                 chinese
                 ? #"应付|应缴|欠款|未付|待付|借方|(?:需|须|应|请|女士|先生|您|你)(?:将)?(?:支付|付款|缴纳|转账)"#
                 : #"(?i)\b(?:(?:amount|balance|payment) (?:due|payable)(?! to you)|outstanding balance|debit|debt|you owe|pays|(?:must|should|shall|to|please) pay)\b"#
-            guard !prose.matches(payable) else { throw PairError.invalidResponse }
+            guard !prose.matches(payable) else { throw .meaning }
         }
         let refund = source.matches(#"(?i)\bwir\s+erstatten\s+Ihnen\b"#)
         if refund || source.matches(#"(?i)\bwir\s+überweisen\s+Ihnen\b"#) {
@@ -338,7 +383,7 @@ struct ProtectedRow {
                     chinese
                     ? #"退|返|报销|偿还|补偿|贷记|入账|[您你](?:将|会)?收到|[给向][您你]支付"#
                     : #"(?i)\b(?:refund\w*|reimburs\w*|repay\w*|repaid|return\w*|credit\w*|you(?: will|['’]ll)? (?:receive|get)|(?:pay|paid) (?:you|back))\b"#
-                guard prose.matches(incoming) else { throw PairError.invalidResponse }
+                guard prose.matches(incoming) else { throw .meaning }
             }
             let instruction =
                 chinese
@@ -349,13 +394,13 @@ struct ProtectedRow {
                 chinese
                 ? #"(?:向|给)(?!您|你|原|指定)[\p{Han}]{1,8}(?:退款|退还|返还|转账)|(?:退还|返还|转账)给(?!您|你|原|指定)\p{Han}"#
                 : #"(?i)\b(?:refund|reimburs|repay|return|transfer)\w*\s+(?:us|them|him|her|[^.!?;]{0,65}?\bto (?:us|them|him|her|the (?![^.!?;]{0,30}\b(?:account|card|payment method)\b)\w+))\b"#
-            guard !prose.matches(instruction), !prose.matches(otherRecipient) else { throw PairError.invalidResponse }
+            guard !prose.matches(instruction), !prose.matches(otherRecipient) else { throw .meaning }
         }
     }
 
     // Written quantities do not pass through the digit mask. Check common short
     // deadlines against the translated unit so an unrelated number cannot satisfy it.
-    private func checkDurations(_ prose: String, target: TargetLanguage) throws {
+    private func checkDurations(_ prose: String, target: TargetLanguage) throws(TranslationCheck) {
         let words = input.text.lowercased().split { !$0.isLetter }
         for (number, unit) in zip(words, words.dropFirst()) {
             guard let count = Self.counts[String(number)] else { continue }
@@ -373,7 +418,7 @@ struct ProtectedRow {
                 target == .chinese
                 ? #"(?<![一二两三四五六七八九十百])(?:\#(count.chinese))\s*个?\s*(?:\#(units.chinese))"#
                 : #"(?i)\b\#(count.english)[\s-]+\#(units.english)\b"#
-            guard prose.matches(expected) else { throw PairError.invalidResponse }
+            guard prose.matches(expected) else { throw .meaning }
         }
     }
 
@@ -400,9 +445,14 @@ struct ProtectedRow {
         ),
         // A deadline such as "no later than" cannot stand in for the absence of a payment obligation.
         (
-            #"(?i)\bnichts\s+(?:mehr\s+)?(?:zu\s+)?(?:be)?zahlen\b"#,
+            #"(?i)\b(?:nichts\s+(?:mehr\s+)?(?:zu\s+)?(?:be)?zahlen|no\s+(?:further\s+)?payment\s+(?:is\s+)?required)\b|(?:无[须需]|不[必用])(?:实际)?(?:付款|支付|付费)"#,
             #"(?:无[须需]|不[必用需再]|免于)[^。！？；]{0,24}(?:付|缴|交款|交钱|费用|收费|欠款)|免费"#,
-            #"(?i)(?:\b(?:no(?! later than)|nothing|not|never|without)|n['’]t)\b[^.!?;]{0,48}\b(?:pay\w*|charg\w*|fees?|costs?|due|owed?)\b|\b(?:(?:owe|pay) nothing|free of charge)\b"#
+            #"(?i)(?:\b(?:no(?! later than)|nothing|not|never|without)|n['’]t)\b[^.!?;]{0,48}\b(?:pay\w*|charg\w*|fees?|costs?|due|owed?)\b|\b(?:(?:owe|pay) nothing|free of charge|payment is (?:not (?:required|needed)|unnecessary))\b"#
+        ),
+        (
+            #"(?i)\b(?:do\s+not|don['’]t)\s+deduct\b|(?:勿|不要|不得|禁止)(?:再|重复|再次)?(?:扣减|扣除|抵扣|扣款)"#,
+            #"(?:勿|不[要应可得必用需能]|别|禁止|无[须需])[^。！？；]{0,16}(?:扣|抵减|减去|减除)"#,
+            #"(?i)\b(?:not|don['’]t|never|avoid|no)\s+(?:(?:be|further|double|again)\s+)?(?:deduct\w*|subtract\w*|offset\w*)\b"#
         ),
         (
             #"(?i)\b(außer|ausgenommen|es sei denn)\b"#, "除|例外|但|除非",

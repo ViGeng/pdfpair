@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>AMDocumentVersion</key><string>2</string>
+    <key>actions</key>
+    <array><dict>
+        <key>action</key>
+        <dict>
+            <key>AMAccepts</key><dict>
+                <key>Container</key><string>List</string>
+                <key>Optional</key><true/>
+                <key>Types</key><array><string>com.apple.cocoa.string</string></array>
+            </dict>
+            <key>AMProvides</key><dict>
+                <key>Container</key><string>List</string>
+                <key>Types</key><array><string>com.apple.cocoa.string</string></array>
+            </dict>
+            <key>AMActionVersion</key><string>2.0.3</string>
+            <key>ActionBundlePath</key><string>/System/Library/Automator/Run Shell Script.action</string>
+            <key>ActionName</key><string>Run Shell Script</string>
+            <key>BundleIdentifier</key><string>com.apple.RunShellScript</string>
+            <key>CFBundleVersion</key><string>2.0.3</string>
+            <key>Class Name</key><string>RunShellScriptAction</string>
+            <key>InputUUID</key><string>775310DF-1B20-4E8A-AB02-C89E8A4FC123</string>
+            <key>OutputUUID</key><string>DC599D56-79E0-4799-A937-A52480D34502</string>
+            <key>UUID</key><string>AE1B15A7-0D64-4B4E-9BA8-C624AC50E15B</string>
+            <key>ActionParameters</key>
+            <dict>
+                <key>CheckedForUserDefaultShell</key><true/>
+                <key>inputMethod</key><integer>1</integer>
+                <key>shell</key><string>/bin/bash</string>
+                <key>source</key><string/>
+                <key>COMMAND_STRING</key>
+                <string>invalid_selection() {
+    echo "Select one or more readable PDF files in Finder. 请在访达中选择一个或多个可读取的 PDF 文件。" &gt;&amp;2
+    exit 64
+}
+
+[[ $# -gt 0 ]] || invalid_selection
+for file in "$@"; do
+    [[ $file == /*.[pP][dD][fF] &amp;&amp; -f $file &amp;&amp; -r $file &amp;&amp; ! -L $file ]] || invalid_selection
+done
+
+binary=/Applications/PDFPair.app/Contents/MacOS/PDFPair
+if [[ ! -f $binary || ! -x $binary ]]; then
+    echo "Install PDFPair in Applications and try again. 请将 PDFPair 安装到「应用程序」后重试。" &gt;&amp;2
+    exit 69
+fi
+exec "$binary" --quick-translate zh "$@" &gt;/dev/null</string>
+            </dict>
+        </dict>
+    </dict></array>
+    <key>connectors</key><dict/>
+    <key>workflowMetaData</key>
+    <dict>
+        <key>applicationBundleID</key><string>com.apple.finder</string>
+        <key>applicationBundleIDsByPath</key><dict>
+            <key>/System/Library/CoreServices/Finder.app</key><string>com.apple.finder</string>
+        </dict>
+        <key>applicationPath</key><string>/System/Library/CoreServices/Finder.app</string>
+        <key>applicationPaths</key><array><string>/System/Library/CoreServices/Finder.app</string></array>
+        <key>inputTypeIdentifier</key><string>com.apple.Automator.fileSystemObject.PDF</string>
+        <key>outputTypeIdentifier</key><string>com.apple.Automator.nothing</string>
+        <key>presentationMode</key><integer>15</integer>
+        <key>processesInput</key><false/>
+        <key>serviceApplicationBundleID</key><string>com.apple.finder</string>
+        <key>serviceApplicationPath</key><string>/System/Library/CoreServices/Finder.app</string>
+        <key>serviceInputTypeIdentifier</key><string>com.apple.Automator.fileSystemObject.PDF</string>
+        <key>serviceOutputTypeIdentifier</key><string>com.apple.Automator.nothing</string>
+        <key>serviceProcessesInput</key><false/>
+        <key>systemImageName</key><string>NSTouchBarGlobe</string>
+        <key>useAutomaticInputType</key><false/>
+        <key>workflowTypeIdentifier</key><string>com.apple.Automator.servicesMenu</string>
+    </dict>
+</dict>
+</plist>

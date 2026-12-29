@@ -18,7 +18,7 @@ struct RowSafetyTests {
         ] {
             _ = try row.restore(correct, target: target)
             for output in incorrect {
-                #expect(throws: PairError.invalidResponse) { try row.restore(output, target: target) }
+                #expect(throws: TranslationCheck.self) { try row.restore(output, target: target) }
             }
         }
     }
@@ -70,7 +70,7 @@ struct RowSafetyTests {
         for source in ["IBAN prüfen", "Dr. Max Müller zahlt morgen.", "Bitte sofort zahlen.", "RECHNUNG"] {
             let row = try protect(source)
             #expect(row.localTranslation(.chinese) == nil)
-            #expect(throws: PairError.invalidResponse) { try row.restore(row.input.text, target: .chinese) }
+            #expect(throws: TranslationCheck.content) { try row.restore(row.input.text, target: .chinese) }
         }
         try check(
             "Betrag in EUR", english: "Amount in [[P1V1]]", chinese: "金额（[[P1V1]]）",

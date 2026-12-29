@@ -40,21 +40,28 @@ for target in zh en; do
     [[ $(head -c 5 "$stage/$target-only.pdf") == '%PDF-' ]]
 done
 mkdir "$stage/out"
-workflow="Translate PDF.workflow"
-plutil -lint "Packaging/$workflow/Contents/Info.plist" "Packaging/$workflow/Contents/document.wflow" \
-    "Packaging/$workflow/Contents/Resources/"*.lproj/ServicesMenu.strings
-ditto --norsrc "Packaging/$workflow" "$disk/$workflow"
+workflows=("Translate to English.workflow" "Translate to Chinese.workflow")
+for workflow in "${workflows[@]}"; do
+    contents="Packaging/$workflow/Contents"
+    plutil -lint "$contents/Info.plist" "$contents/document.wflow" \
+        "$contents/Resources/"*.lproj/ServicesMenu.strings
+    ditto --norsrc "Packaging/$workflow" "$disk/$workflow"
+done
 ditto -c -k --norsrc "$disk" "$stage/out/PDFPair.zip"
 ln -s /Applications "$disk/Applications"
 hdiutil create -quiet -volname PDFPair -fs HFS+ -format UDZO -srcfolder "$disk" "$stage/out/PDFPair.dmg"
 hdiutil verify "$stage/out/PDFPair.dmg"
 ditto -x -k "$stage/out/PDFPair.zip" "$stage/check"
 codesign --verify --deep --strict --verbose=2 "$stage/check/PDFPair.app"
-diff -r "$disk/$workflow" "$stage/check/$workflow"
+for workflow in "${workflows[@]}"; do
+    diff -r "$disk/$workflow" "$stage/check/$workflow"
+done
 (cd "$stage/out" && shasum -a 256 PDFPair.dmg PDFPair.zip > SHA256SUMS)
 cp Guide.zh-Hans.md "$stage/out/"
 mkdir "$destination"
 cp "$stage/out/"* "$destination/"
 ditto --norsrc "$app" "$destination/PDFPair.app"
-ditto --norsrc "$disk/$workflow" "$destination/$workflow"
+for workflow in "${workflows[@]}"; do
+    ditto --norsrc "$disk/$workflow" "$destination/$workflow"
+done
 codesign --verify --deep --strict "$destination/PDFPair.app"

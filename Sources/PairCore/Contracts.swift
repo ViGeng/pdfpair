@@ -75,7 +75,15 @@ public protocol PDFEngine: Sendable {
     ) async throws -> Conversion
 }
 
+/// A failed check carries no source text or model output.
+public enum TranslationCheck: Error, Sendable, Equatable {
+    case fields, content, meaning
+}
+
 public enum PairError: Error, Sendable, Equatable {
     case unavailable, invalidPDF, lockedPDF, noText, incomplete, renderFailed
     case unauthorized, unreachable, timedOut, rateLimited, server, invalidResponse, tooLarge
+    case replyFormat(page: Int)
+    case replyRows(page: Int)
+    case rejectedBlock(page: Int, block: Int, check: TranslationCheck)
 }

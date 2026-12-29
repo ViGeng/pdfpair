@@ -1,5 +1,6 @@
 import AppKit
 import PairCore
+import PairTransport
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,7 +8,6 @@ struct Home: View {
   @Bindable var workspace: Workspace
   @State private var hovering = false
   @State private var settings = false
-  @State private var confirmation: Review?
   @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
 
   private var language: InterfaceLanguage { workspace.language }
@@ -43,18 +43,9 @@ struct Home: View {
     .padding(.horizontal, 26).padding(.vertical, 20)
     .frame(minWidth: 540, idealWidth: 580, minHeight: 475, idealHeight: 485)
     .background(Color(nsColor: .windowBackgroundColor))
-    .sheet(isPresented: $settings, onDismiss: { workspace.settingsClosed() }) {
-      ConnectionSheet(model: Connection(workspace))
-    }
-    .sheet(item: $confirmation) { review in
-      ConsentSheet(review: review, target: review.target, language: language) {
-        workspace.confirmed(review)
-      }
-    }
-    .onChange(of: workspace.revision) {
-      // Finder can open another document while the previous review is on screen.
-      if let review = confirmation, review.id != workspace.revision { confirmation = nil }
-    }
+    .sheet(
+      isPresented: $settings, onDismiss: { workspace.settingsClosed() },
+      content: { ConnectionSheet(model: Connection(workspace)) })
   }
 
   private var header: some View {
@@ -126,9 +117,11 @@ struct Home: View {
         }
         Button(language.text("Open Translation", "打开译本")) { NSWorkspace.shared.open(result) }
           .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
-      } else if workspace.needsCredential {
-        Button(language.text("Set Up API Key…", "设置密钥…")) { settings = true }.buttonStyle(
-          PrimaryAction())
+      } else if workspace.source != nil && workspace.source != .example
+        && (!workspace.remoteAllowed || workspace.needsCredential)
+      {
+        Button(language.text("Open Connection…", "打开连接设置…")) { settings = true }
+          .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
       } else {
         Button(primaryTitle, action: start)
           .buttonStyle(PrimaryAction())
@@ -144,7 +137,19 @@ struct Home: View {
   private var primaryTitle: String {
     if workspace.source == .example { return language.text("Create Offline Example", "生成离线示例") }
     return workspace.failure == nil || workspace.source == nil
-      ? language.text("Translate…", "开始翻译…") : language.text("Retry…", "重试…")
+      ? language.text("Translate", "开始翻译") : language.text("Retry", "重试")
+  }
+
+  private var documentHint: String {
+    if let version = workspace.version {
+      return version.size.formatted(.byteCount(style: .file).locale(language.locale))
+    }
+    if workspace.source == .example {
+      return language.text("This example needs no API key.", "本机示例 · 无需密钥")
+    }
+    return workspace.target == .chinese
+      ? language.text("Use selectable German or English text.", "请使用能选中文字的德语或英语 PDF。")
+      : language.text("Use selectable Chinese or German text.", "请使用能选中文字的中文或德语 PDF。")
   }
 
   private var document: some View {
@@ -157,15 +162,8 @@ struct Home: View {
           workspace.source?.name(in: language) ?? language.text("Drop a PDF here", "将一个 PDF 拖到这里")
         )
         .font(.headline).lineLimit(2).truncationMode(.middle)
-        Text(
-          workspace.version.map {
-            $0.size.formatted(.byteCount(style: .file).locale(language.locale))
-          }
-            ?? (workspace.source == .example
-              ? language.text("This example needs no API key.", "本机示例 · 无需密钥")
-              : language.text("Use a German PDF with selectable text.", "请使用能选中文字的德语 PDF。"))
-        )
-        .foregroundStyle(.secondary).font(.callout).lineLimit(1).truncationMode(.middle)
+        Text(documentHint)
+          .foregroundStyle(.secondary).font(.callout).lineLimit(1).truncationMode(.middle)
       }
       .help(
         workspace.source?.path(in: language) ?? language.text("Choose or drop a PDF", "选择或拖入 PDF"))
@@ -219,17 +217,20 @@ struct Home: View {
       VStack(alignment: .leading, spacing: 6) {
         Label(
           language.text(
-            "With your consent, PDFPair sends extracted text and your API key to TUM’s qwen4 over unencrypted HTTP.",
-            "确认后，提取的文字和密钥将以明文 HTTP 发送给 TUM 的 qwen4。"), systemImage: "exclamationmark.shield"
+            "Remote translation sends extracted text and your saved API key to TUM’s \(TUMClient.model) service.",
+            "远程翻译会将提取的文字和已保存的 API 密钥发送给 TUM 的 \(TUMClient.model) 服务。"),
+          systemImage: "exclamationmark.shield"
         )
         .fontWeight(.medium)
         Text(language.httpWarning).foregroundStyle(.secondary)
         if workspace.source == nil {
           Text(
             language.text(
-              "After installing the workflow, you can also open a PDF from Finder’s Quick Actions menu.",
-              "安装工作流程后，你也可以在访达中右键点按 PDF，从「快速操作」菜单打开文件。")
+              "Install the two Finder Quick Actions to translate into Chinese or English in the background using the selected layout.",
+              "安装两个访达快速操作后，你可以用当前版式在后台将 PDF 翻译为中文或英语。")
           ).foregroundStyle(.secondary)
+        } else if !workspace.remoteAllowed {
+          Text(language.text("Allow remote translation in Connection.", "请先在连接设置中允许远程翻译。"))
         }
       }.font(.callout).fixedSize(horizontal: false, vertical: true)
     }
@@ -294,8 +295,8 @@ struct Home: View {
   private func start() {
     if workspace.source == .example {
       workspace.startExample(chooseFolder: chooseFolder)
-    } else if let review = workspace.review(), case .file = review.input {
-      confirmation = review
+    } else {
+      workspace.startTranslation()
     }
   }
 }
@@ -312,26 +313,40 @@ struct ConnectionSheet: View {
   private var language: InterfaceLanguage { model.workspace.language }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 15) {
-      Text(language.text("TUM Connection · qwen4", "连接 TUM · qwen4")).font(.title2.bold())
+    @Bindable var workspace = model.workspace
+    VStack(alignment: .leading, spacing: 12) {
+      Text(language.text("TUM Connection", "连接 TUM") + " · " + TUMClient.model).font(.title2.bold())
       Text(host).font(.system(.callout, design: .monospaced))
-      Text(language.httpWarning).fixedSize(horizontal: false, vertical: true)
+      Toggle(language.text("Allow remote translation", "允许远程翻译"), isOn: $workspace.remoteAllowed)
+        .toggleStyle(.switch).disabled(model.working || workspace.busy)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(
+          language.text(
+            "Once allowed, Translate, Retry and Finder Quick Actions send extracted text and your saved API key to this service over unencrypted HTTP without asking again.",
+            "允许后，点击「开始翻译」「重试」或使用访达快速操作时，应用会通过明文 HTTP 将提取的文字和已保存的 API 密钥发送给此服务，不再逐次询问。"))
+        Text(
+          language.text(
+            "Others could read or change the data. Use a trusted TUM network or VPN and only translate documents you may share.",
+            "数据可能被截取或篡改。请仅在可信的 TUM 内网或 VPN 中翻译你有权分享的文档。")
+        ).foregroundStyle(.secondary)
+      }.fixedSize(horizontal: false, vertical: true)
+      Divider()
       SecureField(language.text("Enter a new API key", "输入新的 API 密钥"), text: $model.draft)
         .textFieldStyle(.roundedBorder)
         .accessibilityLabel(language.text("TUM API key", "TUM API 密钥")).disabled(model.working)
       Text(
         language.text(
-          "Saving replaces PDFPair’s key in this Mac’s Keychain. It does not sync the key or use the network.",
-          "保存会替换本机钥匙串中的 PDFPair 密钥，不会同步或联网。")
-      ).foregroundStyle(.secondary)
+          "Saving replaces the key in this Mac’s Keychain and enables remote translation. The key does not sync.",
+          "保存会替换本机钥匙串中的密钥并允许远程翻译。密钥不会同步。")
+      ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
-        Button(language.text("Save or Replace", "保存或替换")) { run(.save) }.disabled(
+        Button(language.text("Save and Allow", "保存并允许")) { run(.save) }.disabled(
           model.draft.isEmpty)
         Button(language.text("Remove…", "移除…"), role: .destructive) { removing = true }
         Spacer()
         Button(language.text("Test Connection…", "测试连接…")) { testing = true }.disabled(
           !model.draft.isEmpty)
-      }.disabled(model.working)
+      }.disabled(model.working || workspace.busy)
       HStack {
         if model.working {
           ProgressView().controlSize(.small)
@@ -346,7 +361,7 @@ struct ConnectionSheet: View {
           model.working)
       }
     }
-    .padding(24).frame(width: 465)
+    .padding(24).frame(width: 495)
     .interactiveDismissDisabled(model.working)
     .onDisappear { model.draft = "" }
     .alert(
@@ -357,7 +372,7 @@ struct ConnectionSheet: View {
       Button(language.text("Remove", "移除"), role: .destructive) { run(.remove) }
     }
     .sheet(isPresented: $testing) {
-      ConsentSheet(review: nil, target: model.workspace.target, language: language) { run(.test) }
+      ConsentSheet(target: model.workspace.target, language: language) { run(.test) }
     }
   }
 

@@ -1,8 +1,10 @@
+import CryptoKit
 import Foundation
 import Observation
 import PairCore
+import PairTransport
 
-struct Review: Identifiable {
+struct Review {
   let id: UUID
   let input: Source
   let version: FileVersion?
@@ -18,6 +20,29 @@ final class Workspace {
   let client: @Sendable (String) throws -> any ModelClient
   private let preferences: UserDefaults?
   private static let languageKey = "interfaceLanguage"
+  private static let layoutKey = "exportLayout"
+  private static let permissionKey = "approvedTranslationService"
+  private let serviceID: Data
+  private var sessionAllowed = false
+  var remoteAllowed: Bool {
+    get {
+      // Re-read shared preferences so a running Finder batch sees revocation.
+      let allowed = sessionAllowed
+      guard let preferences else { return allowed }
+      return preferences.data(forKey: Self.permissionKey) == serviceID
+    }
+    set {
+      guard !busy else { return }
+      if newValue {
+        preferences?.set(serviceID, forKey: Self.permissionKey)
+      } else {
+        preferences?.removeObject(forKey: Self.permissionKey)
+      }
+      sessionAllowed = newValue
+      revision = UUID()
+      if problem as? ReviewFailure == .permissionRequired { problem = nil }
+    }
+  }
   @ObservationIgnored var onLanguageChange: ((InterfaceLanguage) -> Void)?
   var language: InterfaceLanguage {
     didSet {
@@ -35,12 +60,14 @@ final class Workspace {
   var target = TargetLanguage.chinese {
     didSet { if oldValue != target { clearResult() } }
   }
-  private var selectedLayout = ExportLayout.sideBySide
+  private var selectedLayout: ExportLayout
   var layout: ExportLayout {
     get { selectedLayout }
     set {
       guard !busy, newValue != selectedLayout else { return }
       selectedLayout = newValue
+      preferences?.set(
+        newValue == .sideBySide ? "sideBySide" : "translationOnly", forKey: Self.layoutKey)
       clearResult()
     }
   }
@@ -68,12 +95,17 @@ final class Workspace {
 
   init(
     engine: any PDFEngine, store: any CredentialStore, preferences: UserDefaults? = nil,
+    service: String = TUMClient.baseURL, model: String = TUMClient.model,
     client: @escaping @Sendable (String) throws -> any ModelClient
   ) {
     self.engine = engine
     self.store = store
     self.client = client
     self.preferences = preferences
+    serviceID = Data(SHA256.hash(data: Data((service + "\n" + model).utf8)))
+    sessionAllowed = preferences?.data(forKey: Self.permissionKey) == serviceID
+    selectedLayout =
+      preferences?.string(forKey: Self.layoutKey) == "sideBySide" ? .sideBySide : .translationOnly
     language =
       preferences?.string(forKey: Self.languageKey)
       .flatMap(InterfaceLanguage.init(rawValue:)) ?? .english
@@ -178,8 +210,17 @@ final class Workspace {
     perform(review)
   }
 
+  func startTranslation() {
+    guard let request = review() else { return }
+    confirmed(request)
+  }
+
   func confirmed(_ review: Review) {
     guard case .file = review.input else { return }
+    guard remoteAllowed else {
+      problem = ReviewFailure.permissionRequired
+      return
+    }
     perform(review)
   }
 
@@ -213,7 +254,11 @@ final class Workspace {
         let translator: any Translator
         switch input {
         case .example: translator = Example()
-        case .file: translator = try client(try await store.read())
+        case .file:
+          guard remoteAllowed else { throw ReviewFailure.permissionRequired }
+          let remote = try client(try await store.read())
+          guard remoteAllowed else { throw ReviewFailure.permissionRequired }
+          translator = remote
         }
         try Task.checkCancellation()
         let output = try await engine.convert(
@@ -281,12 +326,14 @@ final class Connection {
           return
         }
         try await workspace.store.save(value)
+        workspace.remoteAllowed = true
         status = language.text(
-          "The key is saved in your local keychain. The connection has not been tested.",
-          "已保存到本机钥匙串。尚未测试连接。")
+          "The key is saved. The connection has not been tested.",
+          "密钥已保存。尚未测试连接。")
       case .remove:
         draft = ""
         try await workspace.store.remove()
+        workspace.remoteAllowed = false
         status = language.text(
           "The local keychain no longer contains a PDFPair key.", "本机钥匙串中已无 PDFPair 密钥。")
       case .test:

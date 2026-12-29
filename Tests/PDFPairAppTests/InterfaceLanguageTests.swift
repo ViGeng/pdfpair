@@ -6,6 +6,27 @@ import Testing
 
 @MainActor
 struct InterfaceLanguageTests {
+  @Test func replyFailuresIdentifyThePageAndTheFailedCheck() {
+    let failures: [(PairError, String, String)] = [
+      (.replyFormat(page: 17), "wrong format", "回复格式"),
+      (.replyRows(page: 17), "requested text blocks", "一一对应"),
+      (.rejectedBlock(page: 17, block: 3, check: .fields), "missing or changed", "缺失或有变"),
+      (.rejectedBlock(page: 17, block: 3, check: .content), "wrong language", "语言不符"),
+      (.rejectedBlock(page: 17, block: 3, check: .meaning), "meaning", "原意"),
+    ]
+    for (failure, englishReason, chineseReason) in failures {
+      let english = message(for: failure, in: .english)
+      let chinese = message(for: failure, in: .chinese)
+      #expect(english.contains("page 17") && english.contains(englishReason))
+      #expect(chinese.contains("第 17 页") && chinese.contains(chineseReason))
+      #expect(english.localizedCaseInsensitiveContains("retry") && chinese.contains("重试"))
+      if case .rejectedBlock = failure {
+        #expect(english.localizedCaseInsensitiveContains("text block 3"))
+        #expect(chinese.contains("第 3 个待译文本块"))
+      }
+    }
+  }
+
   @Test func preferencesDoNotChangeTheDocumentOrTranslationTarget() async throws {
     let fixture = try Fixture()
     defer { try? fixture.clean() }

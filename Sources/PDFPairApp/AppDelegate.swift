@@ -37,7 +37,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let view = NSHostingController(rootView: Home(workspace: workspace))
     let window = NSWindow(contentViewController: view)
-    window.title = "PDFPair"
+    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+      as? String,
+      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    {
+      window.title = "PDFPair \(version) (\(build))"
+    } else {
+      window.title = "PDFPair"
+    }
     window.isReleasedWhenClosed = false
     window.setContentSize(NSSize(width: 580, height: 485))
     window.center()

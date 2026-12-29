@@ -3,14 +3,14 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleIdentifier</key><string>com.weigeng.pdfpair.translate-pdf</string>
-    <key>CFBundleName</key><string>Translate PDF</string>
+    <key>CFBundleIdentifier</key><string>com.weigeng.pdfpair.translate-en</string>
+    <key>CFBundleName</key><string>Translate to English</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>NSServices</key>
     <array><dict>
         <key>NSBackgroundColorName</key><string>background</string>
         <key>NSIconName</key><string>NSTouchBarGlobe</string>
-        <key>NSMenuItem</key><dict><key>default</key><string>Translate PDF</string></dict>
+        <key>NSMenuItem</key><dict><key>default</key><string>Translate to English</string></dict>
         <key>NSMessage</key><string>runWorkflowAsService</string>
         <key>NSRequiredContext</key><dict>
             <key>NSApplicationIdentifier</key><string>com.apple.finder</string>

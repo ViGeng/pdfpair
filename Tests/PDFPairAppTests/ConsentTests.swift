@@ -7,6 +7,75 @@ import Testing
 
 @MainActor
 struct ConsentTests {
+  @Test func permissionAndLayoutAreSharedWithFinder() async throws {
+    let f = try Fixture()
+    defer { try? f.clean() }
+    let suite = "PDFPairTests.\(UUID().uuidString)"
+    let preferences = try #require(UserDefaults(suiteName: suite))
+    defer { preferences.removePersistentDomain(forName: suite) }
+    func launch(_ service: String = "test-a", model: String = "test-model") -> Workspace {
+      Workspace(
+        engine: StubEngine(), store: f.store, preferences: preferences, service: service,
+        model: model
+      ) { [client = f.client] _ in client }
+    }
+
+    let app = launch()
+    #expect(app.layout == .translationOnly)
+    #expect(!app.remoteAllowed)
+    app.select([f.url])
+    app.startTranslation()
+    #expect(app.failure == message(for: ReviewFailure.permissionRequired))
+    #expect(app.running == nil)
+    #expect(await f.store.reads == 0)
+    let settings = Connection(app)
+    settings.draft = "synthetic"
+    await settings.perform(.save)
+    app.settingsClosed()
+    #expect(app.remoteAllowed)
+    #expect(!launch("test-b").remoteAllowed)
+    #expect(!launch(model: "another").remoteAllowed)
+    #expect(await f.client.requests == 0)
+    app.startTranslation()
+    await app.running?.value
+    #expect(app.result?.lastPathComponent == "Zahlungshinweis - zh-Hans - translation.pdf")
+
+    app.layout = .sideBySide
+    let finder = launch()
+    #expect(finder.layout == .sideBySide)
+    #expect(finder.remoteAllowed)
+    let args = ["--quick-translate", "en", f.url.path]
+    #expect(await QuickTranslation.run(args, workspace: finder) == nil)
+    #expect(finder.result?.lastPathComponent == "Zahlungshinweis - en.pdf")
+    app.remoteAllowed = false
+    #expect(!finder.remoteAllowed)
+    #expect(await QuickTranslation.run(args, workspace: finder) != nil)
+    #expect(await f.store.reads == 2)
+    #expect(await f.client.requests == 2)
+    app.remoteAllowed = true
+    #expect(launch().remoteAllowed)
+    await settings.perform(.remove)
+    #expect(!launch().remoteAllowed)
+    #expect(!app.remoteAllowed)
+  }
+
+  @Test func disablingRemoteTranslationDoesNotDisableOfflineExports() async throws {
+    let f = try Fixture()
+    defer { try? f.clean() }
+    let model = f.workspace
+    model.select([f.url])
+    let request = try #require(model.review())
+    model.remoteAllowed = false
+    model.confirmed(request)
+    #expect(model.running == nil)
+    model.choose(.example)
+    model.startExample { f.folder }
+    await model.running?.value
+    #expect(model.result != nil)
+    #expect(await f.store.reads == 0)
+    #expect(await f.client.requests == 0)
+  }
+
   @Test func metadataBeforeReviewDoesNotInvalidateTheDocument() async throws {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
@@ -27,7 +96,7 @@ struct ConsentTests {
     #expect(await fixture.client.requests == 1)
   }
 
-  @Test func metadataDuringConfirmationRequiresFreshConsent() async throws {
+  @Test func metadataChangeBeforeReadRequiresRetry() async throws {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
     let model = fixture.workspace
@@ -118,8 +187,8 @@ struct ConsentTests {
       model.target = .english
       model.target = .chinese
     case .layout:
-      model.layout = .translationOnly
       model.layout = .sideBySide
+      model.layout = .translationOnly
     case .destination:
       model.saveIn(fixture.folder)
       model.saveIn(folder)
@@ -148,12 +217,13 @@ struct ConsentTests {
     let model = fixture.workspace
     model.select([fixture.url])
     let initial = try #require(model.review())
-    #expect(initial.layout == .sideBySide)
-    model.layout = .translationOnly
+    #expect(initial.layout == .translationOnly)
+    model.layout = .sideBySide
     model.confirmed(initial)
     #expect(model.running == nil)
     #expect(await fixture.store.reads == 0)
     model.target = .english
+    model.layout = .translationOnly
     model.language = .chinese
     let single = try #require(model.review())
     #expect(single.layout == .translationOnly)

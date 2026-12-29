@@ -134,6 +134,7 @@ struct Pipeline {
       }
     }
     stop.workspace = model
+    model.remoteAllowed = true
     await fixture.store.save("1")
     model.select([fixture.url])
     model.confirmed(try #require(model.review()))
@@ -212,16 +213,19 @@ struct Pipeline {
     #expect(try Data(contentsOf: url) == source)
     #expect(try Data(contentsOf: occupied) == Data([42]))
     let names = try FileManager.default.contentsOfDirectory(atPath: fixture.folder.path)
-    if scenario != .success {
+    let failure: PairError? =
+      switch scenario {
+      case .truncated: .tooLarge
+      case .unauthorized: .unauthorized
+      case .timeout: .timedOut
+      case .malformed: .replyFormat(page: 1)
+      case .missing, .extra: .replyRows(page: 1)
+      case .lostLiteral: .rejectedBlock(page: 1, block: 3, check: .fields)
+      case .success: nil
+      }
+    if let reason = failure {
       #expect(names.count == 3)
       #expect(model.result == nil)
-      let reason: PairError =
-        switch scenario {
-        case .truncated: .tooLarge
-        case .unauthorized: .unauthorized
-        case .timeout: .timedOut
-        default: .invalidResponse
-        }
       #expect(model.failure == message(for: reason))
       return
     }

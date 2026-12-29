@@ -68,6 +68,7 @@ struct Fixture {
     url = folder.appendingPathComponent("Zahlungshinweis.pdf")
     try Example.document().write(to: url, options: .withoutOverwriting)
     workspace = Workspace(engine: StubEngine(), store: store, client: { [client] _ in client })
+    workspace.remoteAllowed = true
   }
 
   func clean() throws { try FileManager.default.removeItem(at: folder) }

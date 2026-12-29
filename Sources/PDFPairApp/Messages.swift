@@ -1,27 +1,31 @@
 import PairCore
 
 enum ReviewFailure: Error {
-  case selectionChanged, folderChanged, metadataChanged
+  case selectionChanged, folderChanged, metadataChanged, permissionRequired
 }
 
 func message(for error: Error, in language: InterfaceLanguage = .english) -> String {
   switch error {
+  case ReviewFailure.permissionRequired:
+    language.text(
+      "Open Connection in PDFPair and allow remote translation for this service.",
+      "请打开 PDFPair 的「连接设置」，允许使用当前服务进行远程翻译。")
   case ReviewFailure.selectionChanged:
     language.text(
-      "The selection changed. Review the document and export settings, then confirm again.",
-      "选择已改变。请核对文件和导出设置，再重新确认。")
+      "The selection changed. Check the document and export settings, then retry.",
+      "选择已改变。请核对文件和导出设置，然后重试。")
   case ReviewFailure.folderChanged:
     language.text(
-      "The output folder changed or is unavailable. Choose a folder and confirm again.",
-      "保存文件夹已改变或无法访问。请重新选择保存位置并确认。")
+      "The output folder changed or is unavailable. Choose a folder and retry.",
+      "保存文件夹已改变或无法访问。请重新选择保存位置后重试。")
   case ReviewFailure.metadataChanged:
     language.text(
-      "File details changed after confirmation. Nothing was sent. Click Retry to confirm again.",
-      "确认后文件属性有变化，尚未发送。请点「重试」重新确认。")
+      "The file changed before translation. Nothing was sent. Try again.",
+      "翻译前文件属性有变化，尚未发送。请重试。")
   case AppFailure.changed:
     language.text(
-      "PDFPair could not verify the original version. Select the PDF and confirm again.",
-      "无法确认原件仍是所选版本。请重新选择 PDF 并确认。")
+      "PDFPair could not verify the original version. Select the PDF again.",
+      "无法确认原件仍是所选版本。请重新选择 PDF。")
   case AppFailure.selection:
     language.text("Select one local PDF at a time.", "请一次选择一个本地 PDF 文件。")
   case AppFailure.source:
@@ -71,6 +75,29 @@ func message(for error: Error, in language: InterfaceLanguage = .english) -> Str
     language.text(
       "The translation is incomplete. Check that the original text is selectable and try again.",
       "译文不完整。请检查原件中的文字能否选中，再重试。")
+  case PairError.replyFormat(let page):
+    language.text(
+      "The reply for page \(page) has the wrong format. Retry or split the PDF.",
+      "第 \(page) 页的回复格式有误。请重试，或拆分 PDF 后再试。")
+  case PairError.replyRows(let page):
+    language.text(
+      "The reply for page \(page) does not match the requested text blocks. Retry or split the PDF.",
+      "第 \(page) 页的回复与待译文本块无法一一对应。请重试，或拆分 PDF 后再试。")
+  case PairError.rejectedBlock(let page, let block, let check):
+    switch check {
+    case .fields:
+      language.text(
+        "A number, date or code may be missing or changed in text block \(block) on page \(page). Check the original and retry.",
+        "第 \(page) 页第 \(block) 个待译文本块中的数字、日期或编号等信息可能缺失或有变。请核对原文后重试。")
+    case .content:
+      language.text(
+        "Text block \(block) on page \(page) may be incomplete or in the wrong language. Check the target language and retry.",
+        "第 \(page) 页第 \(block) 个待译文本块的译文可能不完整或语言不符。请核对目标语言后重试。")
+    case .meaning:
+      language.text(
+        "The translation may change the meaning of text block \(block) on page \(page). Check deadlines or payment terms and retry.",
+        "第 \(page) 页第 \(block) 个待译文本块的译文可能改变了原意。请核对截止日期、付款条件等关键信息后重试。")
+    }
   case PairError.invalidResponse:
     language.text(
       "The translation failed a format or content check. Retry or split the document.",

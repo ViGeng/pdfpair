@@ -116,16 +116,22 @@ struct TranslationTests {
 
     @Test func rejectsBadMappingAndPartialAnswers() async {
         let blocks = [row("Hallo", "a"), row("Welt", "b")]
-        let bad = [
-            "[]", "{}", "truncated", #"[["r1","Hello"]]"#, #"[["r1","Hello"],["r1","World"]]"#,
-            #"[["r1","Hello"],["r3","World"]]"#, #"[["r2","World"],["r1","Hello"]]"#,
-            #"[["r1","Hello"],["r2","World"],["r3","Extra"]]"#, #"[["r1","Hello"],["r2","  "]]"#,
-            #"[["r1","Hello"],["r2","World","Extra"]]"#, #"[["r1","Hello"],["r2","World…"]]"#,
-            #"[["r1","Hello"],["r2","World"]"#, #"[["r1","Hello"],["r2","World"]] trailing"#,
+        let bad: [(String, PairError)] = [
+            ("[]", .replyRows(page: 1)), ("{}", .replyFormat(page: 1)), ("truncated", .replyFormat(page: 1)),
+            (#"[["r1","Hello"]]"#, .replyRows(page: 1)),
+            (#"[["r1","Hello"],["r1","World"]]"#, .replyRows(page: 1)),
+            (#"[["r1","Hello"],["r3","World"]]"#, .replyRows(page: 1)),
+            (#"[["r2","World"],["r1","Hello"]]"#, .replyRows(page: 1)),
+            (#"[["r1","Hello"],["r2","World"],["r3","Extra"]]"#, .replyRows(page: 1)),
+            (#"[["r1","Hello"],["r2","  "]]"#, .rejectedBlock(page: 1, block: 2, check: .content)),
+            (#"[["r1","Hello"],["r2","World","Extra"]]"#, .replyRows(page: 1)),
+            (#"[["r1","Hello"],["r2","World…"]]"#, .rejectedBlock(page: 1, block: 2, check: .content)),
+            (#"[["r1","Hello"],["r2","World"]"#, .replyFormat(page: 1)),
+            (#"[["r1","Hello"],["r2","World"]] trailing"#, .replyFormat(page: 1)),
         ]
-        for reply in bad {
+        for (reply, reason) in bad {
             let client = TUMClient(apiKey: "synthetic") { _ in try success(reply) }
-            await #expect(throws: PairError.invalidResponse) {
+            await #expect(throws: reason) {
                 try await client.translate(blocks, target: .english) { _ in }
             }
         }
@@ -138,10 +144,10 @@ struct TranslationTests {
             "Amount: [[P2V1]] [[P1V2]]", "Amount: 15.44 [[P1V2]]", "Amount: +[[P1V1]] by [[P1V2]]",
             "Amount: [[P1V1]] € by [[P1V2]]", "Amount: [[P1V1]] by [[P1V2]] 99", "[[P1V1]] [[P1V2]]",
         ] {
-            #expect(throws: PairError.invalidResponse) { try protected.restore(output, target: .english) }
+            #expect(throws: TranslationCheck.self) { try protected.restore(output, target: .english) }
         }
         let amounts = try #require(try ProtectedRow(row("Netto 2,00 €, brutto 2,38 €"), ordinal: 1))
-        #expect(throws: PairError.invalidResponse) {
+        #expect(throws: TranslationCheck.fields) {
             try amounts.restore("Net [[P1V2]], gross [[P1V1]]", target: .english)
         }
     }
@@ -199,7 +205,7 @@ struct TranslationTests {
         let client = TUMClient(apiKey: "synthetic") { _ in
             try success(#"[["r1","Credit: [[P2V1]]"],["r2","Amount: [[P1V1]]"]]"#)
         }
-        await #expect(throws: PairError.invalidResponse) {
+        await #expect(throws: PairError.rejectedBlock(page: 1, block: 1, check: .fields)) {
             try await client.translate(
                 [row("Gutschrift: −15,44 €", "a"), row("Betrag: −15,44 €", "b")], target: .english
             ) { _ in }
@@ -239,11 +245,26 @@ struct TranslationTests {
         #expect(calls.all == [(1...16).map { "r\($0)" }, ["r17"], ["r18"], ["r19"]])
     }
 
+    @Test func errorsUsePagePositionsAcrossBatchesWithoutQuotingText() async {
+        let blocks =
+            [row("Seite", "title", page: 1)]
+            + (1...16).map { row("Text", "item \($0)", page: 2) }
+            + [row("请勿重复扣减。", "sensitive title", page: 2)]
+        let client = TUMClient(apiKey: "synthetic") { request in
+            let rows = try Payload(request).rows()
+            let pairs = rows.map { [$0.id, $0.id == "r18" ? "Deduct it again." : "Text"] }
+            return try success(String(decoding: JSONEncoder().encode(pairs), as: UTF8.self))
+        }
+        await #expect(throws: PairError.rejectedBlock(page: 2, block: 17, check: .meaning)) {
+            try await client.translate(blocks, target: .english) { _ in }
+        }
+    }
+
     @Test func rejectsGrossOmissionsEvenWithStop() async {
         let client = TUMClient(apiKey: "synthetic") { _ in
             try success(#"[["r1","Hello."]]"#)
         }
-        await #expect(throws: PairError.invalidResponse) {
+        await #expect(throws: PairError.rejectedBlock(page: 1, block: 1, check: .content)) {
             try await client.translate(
                 [row(String(repeating: "Ein langer Absatz. ", count: 40))], target: .english
             ) { _ in }
@@ -303,8 +324,8 @@ struct TranslationTests {
             let protected = try #require(try ProtectedRow(row(source), ordinal: 1))
             _ = try protected.restore(en, target: .english)
             _ = try protected.restore(zh, target: .chinese)
-            #expect(throws: PairError.invalidResponse) { try protected.restore(badEN, target: .english) }
-            #expect(throws: PairError.invalidResponse) { try protected.restore(badZH, target: .chinese) }
+            #expect(throws: TranslationCheck.meaning) { try protected.restore(badEN, target: .english) }
+            #expect(throws: TranslationCheck.meaning) { try protected.restore(badZH, target: .chinese) }
         }
     }
 
