@@ -15,7 +15,6 @@ func success(_ content: String, finish: String = "stop") throws -> HTTPReply {
 struct Payload: Decodable {
     enum CodingKeys: String, CodingKey {
         case model, messages, temperature, stream
-        case chatTemplateKwargs = "chat_template_kwargs"
         case maxTokens = "max_tokens"
     }
     struct Message: Decodable {
@@ -26,23 +25,23 @@ struct Payload: Decodable {
     let messages: [Message]
     let temperature: Double
     let stream: Bool
-    let chatTemplateKwargs: [String: Bool]
     let maxTokens: Int
 
-    init(_ request: URLRequest) throws {
+    init(_ request: URLRequest, configuration: APIConfiguration = TUMClient.testConfiguration) throws {
         let data = try #require(request.httpBody)
         self = try JSONDecoder().decode(Self.self, from: data)
-        #expect(request.url?.absoluteString == TUMClient.baseURL + "/chat/completions")
+        #expect(request.url?.absoluteString == configuration.baseURL + "/chat/completions")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
         #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
         #expect(!request.httpShouldHandleCookies)
         #expect(!String(decoding: data, as: UTF8.self).contains("synthetic"))
-        #expect(model == "qwen4")
+        #expect(model == configuration.model)
         #expect(temperature == 0)
         #expect(!stream)
-        #expect(chatTemplateKwargs["enable_thinking"] == false)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(fields.keys) == ["messages", "model", "temperature", "stream", "max_tokens"])
         #expect(messages.map(\.role) == ["system", "user"])
     }
 
@@ -65,23 +64,52 @@ struct TransportTests {
         #expect(String(reflecting: client) == "TUMClient")
     }
 
-    @Test func unconfiguredBuildRejectsDeliveryBeforePosting() async throws {
-        guard TUMClient.baseURL == "http://pdfpair.invalid/v1" else { return }
-        let url = try #require(URL(string: TUMClient.endpoint))
-        await #expect(throws: PairError.unreachable) { try await DirectHTTP.send(URLRequest(url: url)) }
+    @Test func migratedClientPreservesTheLegacyRequestOption() async throws {
+        let client = TUMClient(apiKey: "synthetic", legacyTemplate: true) { request in
+            let data = try #require(request.httpBody)
+            let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(fields["chat_template_kwargs"] as? [String: Bool] == ["enable_thinking": false])
+            throw PairError.unreachable
+        }
+        await #expect(throws: PairError.unreachable) { try await client.testConnection() }
     }
 
-    @Test func productionSenderRequiresTheExactLabEndpoint() async throws {
+    @Test func testClientWithoutASenderCannotPost() async throws {
+        let client = TUMClient(apiKey: "synthetic")
+        await #expect(throws: PairError.unreachable) { try await client.testConnection() }
+    }
+
+    @Test func productionSenderRequiresTheExactConfiguredEndpoint() async throws {
+        let configuration = try #require(
+            APIConfiguration(baseURL: "https://example.invalid:8080/v1", model: "model"))
         for address in [
-            TUMClient.endpoint.replacingOccurrences(of: "http://", with: "https://"),
-            TUMClient.endpoint + "?extra=1",
-            "http://127.0.0.1:8080/v1/chat/completions",
             "http://example.invalid:8080/v1/chat/completions",
+            "https://example.invalid:8080/v1/chat/completions?extra=1",
+            "https://other.invalid:8080/v1/chat/completions",
+            "https://example.invalid:8081/v1/chat/completions",
+            "https://example.invalid:8080/v2/chat/completions",
         ] {
             var request = URLRequest(url: try #require(URL(string: address)))
             request.httpMethod = "POST"
             request.httpBody = Data("{}".utf8)
-            await #expect(throws: PairError.invalidResponse) { try await DirectHTTP.send(request) }
+            await #expect(throws: PairError.invalidResponse) {
+                try await DirectHTTP.send(request, to: configuration)
+            }
+        }
+    }
+
+    @Test func configuredProbeUsesTheChosenModelAndHTTPSPath() async throws {
+        let configuration = try #require(
+            APIConfiguration(baseURL: "https://example.invalid:8443/Proxy/v1/chat/completions/", model: "org/My:Model"))
+        try await confirmation("The probe made one request.", expectedCount: 1) { sent in
+            let client = TUMClient(apiKey: "synthetic", configuration: configuration) { request in
+                sent()
+                let payload = try Payload(request, configuration: configuration)
+                #expect(payload.model == "org/My:Model")
+                #expect(request.url?.absoluteString == "https://example.invalid:8443/Proxy/v1/chat/completions")
+                return try success(#"[["r1","请最迟于 [[P1V1]] 转账 [[P1V2]]。"]]"#)
+            }
+            try await client.testConnection()
         }
     }
 

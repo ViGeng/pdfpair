@@ -121,3 +121,9 @@ The installed build 9 executable matched the tested candidate. Both installed wo
 ## Public release 1.0.0 (build 9) | 2026-12-29 21:30 UTC
 
 The plan was to publish the tested build for Apple silicon and keep the configured lab installation separate. The public download instructions now explain the offline example before setup. A clean Git export excluded the private server configuration. The mounted DMG and extracted ZIP contained identical signed app bundles and both Finder workflows. The executable contained the public placeholder. The release checksum file covers both archives and the Chinese guide.
+
+## Configurable connections and Homebrew updates | 2026-12-29 21:45 UTC
+
+The plan was to make 1.1.0 (build 10) configurable without recompiling and preserve the connection across Homebrew upgrades. The app and Finder share the saved base URL, model and permission. The API key remains in the local Keychain. A new base URL requires a new key. A migrated build 9 connection can use the original Keychain record and request options.
+
+Both Debug and Release passed 130 tests with fictional inputs. The tests cover unconfigured launches, connection changes, permission revocation, preference reloads, a Finder export after relaunch and an HTTP loopback request. The release workflow checks pull requests and main, then publishes verified archives on matching version tags. The Homebrew tap has a separate scheduled update workflow.

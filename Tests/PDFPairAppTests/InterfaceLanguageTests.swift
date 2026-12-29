@@ -1,11 +1,21 @@
 import AppKit
 import PairCore
+import PairTransport
 import Testing
 
 @testable import PDFPairApp
 
 @MainActor
 struct InterfaceLanguageTests {
+  @Test func serviceLabelsOmitThePathAndPreserveThePort() throws {
+    let service = try #require(
+      APIConfiguration(baseURL: "https://api.example.org:8443/team-a/v1", model: "example"))
+    #expect(service.displayOrigin == "https://api.example.org:8443")
+    let local = try #require(
+      APIConfiguration(baseURL: "http://[::1]:8080/v1", model: "example"))
+    #expect(local.displayOrigin == "http://[::1]:8080")
+  }
+
   @Test func replyFailuresIdentifyThePageAndTheFailedCheck() {
     let failures: [(PairError, String, String)] = [
       (.replyFormat(page: 17), "wrong format", "回复格式"),
@@ -35,7 +45,7 @@ struct InterfaceLanguageTests {
     defer { preferences.removePersistentDomain(forName: suite) }
     func makeWorkspace() -> Workspace {
       Workspace(engine: StubEngine(), store: fixture.store, preferences: preferences) {
-        [client = fixture.client] _ in client
+        [client = fixture.client] _, _ in client
       }
     }
 
@@ -70,6 +80,7 @@ struct InterfaceLanguageTests {
     model.language = .chinese
     #expect(model.failure == "请一次选择一个本地 PDF 文件。")
     let settings = Connection(model)
+    settings.draft = " "
     await settings.perform(.save)
     #expect(settings.status.contains("有效密钥"))
     model.select([fixture.url])

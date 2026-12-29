@@ -118,7 +118,7 @@ struct Home: View {
         Button(language.text("Open Translation", "打开译本")) { NSWorkspace.shared.open(result) }
           .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
       } else if workspace.source != nil && workspace.source != .example
-        && (!workspace.remoteAllowed || workspace.needsCredential)
+        && (workspace.configuration == nil || !workspace.remoteAllowed || workspace.needsCredential)
       {
         Button(language.text("Open Connection…", "打开连接设置…")) { settings = true }
           .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
@@ -215,22 +215,42 @@ struct Home: View {
       .fixedSize(horizontal: false, vertical: true)
     } else {
       VStack(alignment: .leading, spacing: 6) {
-        Label(
-          language.text(
-            "Remote translation sends extracted text and your saved API key to TUM’s \(TUMClient.model) service.",
-            "远程翻译会将提取的文字和已保存的 API 密钥发送给 TUM 的 \(TUMClient.model) 服务。"),
-          systemImage: "exclamationmark.shield"
-        )
-        .fontWeight(.medium)
-        Text(language.httpWarning).foregroundStyle(.secondary)
-        if workspace.source == nil {
+        if let service = workspace.configuration {
+          HStack(spacing: 6) {
+            Label(service.displayOrigin, systemImage: "network")
+              .fontWeight(.medium).layoutPriority(1).help(service.displayOrigin)
+            Text(service.model).foregroundStyle(.secondary).help(service.model)
+          }
+          .lineLimit(1).truncationMode(.middle)
+          if !workspace.hasKey {
+            Text(
+              language.text(
+                "Save an API key in Connection to use this service.", "请先在「连接设置」中保存 API 密钥。"))
+          } else if workspace.remoteAllowed {
+            Text(
+              language.text(
+                "Translation sends extracted text and your API key to this service.",
+                "翻译时，PDFPair 会将提取的文字和 API 密钥发送给此服务。"))
+          } else {
+            Text(
+              language.text(
+                "Allow remote translation in Connection to use this service.",
+                "请先在「连接设置」中允许远程翻译，才能使用此服务。"))
+          }
+          if service.isHTTP { HTTPWarning(language: language) }
+        } else {
+          Label(
+            language.text(
+              "Open Connection to set up an OpenAI-compatible translation service.",
+              "请打开「连接设置」，配置兼容 OpenAI 接口的翻译服务。"),
+            systemImage: "slider.horizontal.3")
+        }
+        if workspace.source == nil && workspace.failure == nil {
           Text(
             language.text(
-              "Install the two Finder Quick Actions to translate into Chinese or English in the background using the selected layout.",
-              "安装两个访达快速操作后，你可以用当前版式在后台将 PDF 翻译为中文或英语。")
+              "Install the two Finder Quick Actions to translate in the background using the selected layout.",
+              "安装两个访达快速操作后，你可以用当前版式在后台翻译 PDF。")
           ).foregroundStyle(.secondary)
-        } else if !workspace.remoteAllowed {
-          Text(language.text("Allow remote translation in Connection.", "请先在连接设置中允许远程翻译。"))
         }
       }.font(.callout).fixedSize(horizontal: false, vertical: true)
     }
@@ -315,65 +335,129 @@ struct ConnectionSheet: View {
   var body: some View {
     @Bindable var workspace = model.workspace
     VStack(alignment: .leading, spacing: 12) {
-      Text(language.text("TUM Connection", "连接 TUM") + " · " + TUMClient.model).font(.title2.bold())
-      Text(host).font(.system(.callout, design: .monospaced))
-      Toggle(language.text("Allow remote translation", "允许远程翻译"), isOn: $workspace.remoteAllowed)
-        .toggleStyle(.switch).disabled(model.working || workspace.busy)
-      VStack(alignment: .leading, spacing: 5) {
-        Text(
-          language.text(
-            "Once allowed, Translate, Retry and Finder Quick Actions send extracted text and your saved API key to this service over unencrypted HTTP without asking again.",
-            "允许后，点击「开始翻译」「重试」或使用访达快速操作时，应用会通过明文 HTTP 将提取的文字和已保存的 API 密钥发送给此服务，不再逐次询问。"))
-        Text(
-          language.text(
-            "Others could read or change the data. Use a trusted TUM network or VPN and only translate documents you may share.",
-            "数据可能被截取或篡改。请仅在可信的 TUM 内网或 VPN 中翻译你有权分享的文档。")
-        ).foregroundStyle(.secondary)
-      }.fixedSize(horizontal: false, vertical: true)
-      Divider()
-      SecureField(language.text("Enter a new API key", "输入新的 API 密钥"), text: $model.draft)
-        .textFieldStyle(.roundedBorder)
-        .accessibilityLabel(language.text("TUM API key", "TUM API 密钥")).disabled(model.working)
+      Text(language.text("Connection", "连接设置")).font(.title2.bold())
+      fields.disabled(model.working || workspace.busy)
       Text(
         language.text(
-          "Saving replaces the key in this Mac’s Keychain and enables remote translation. The key does not sync.",
-          "保存会替换本机钥匙串中的密钥并允许远程翻译。密钥不会同步。")
-      ).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          "PDFPair stores the key in this Mac’s Keychain. Leave this field blank to reuse the key for another model. A new base URL requires a new key.",
+          "密钥仅保存在本机钥匙串中。只更换模型时，可留空沿用原密钥。更改基础地址时，请输入新密钥。")
+      )
+      .font(.callout).foregroundStyle(.secondary)
+      Divider()
+      VStack(alignment: .leading, spacing: 6) {
+        Toggle(language.text("Allow remote translation", "允许远程翻译"), isOn: $workspace.remoteAllowed)
+          .toggleStyle(.switch).controlSize(.small)
+          .disabled(
+            workspace.configuration == nil || !workspace.hasKey || model.hasChanges || model.working
+              || workspace.busy)
+        Text(
+          language.text(
+            "Once allowed, Translate, Retry and Finder Quick Actions send extracted text and your API key to the saved service without asking again.",
+            "允许后，点击「开始翻译」「重试」或使用访达快速操作时，应用会将提取的文字和 API 密钥发送给已保存的服务，不再逐次询问。")
+        )
+        .font(.callout)
+        if model.isHTTP { HTTPWarning(language: language) }
+      }
       HStack {
-        Button(language.text("Save and Allow", "保存并允许")) { run(.save) }.disabled(
-          model.draft.isEmpty)
-        Button(language.text("Remove…", "移除…"), role: .destructive) { removing = true }
+        Button(language.text("Test Connection…", "测试连接…")) { testing = true }
+          .disabled(!model.canTest)
         Spacer()
-        Button(language.text("Test Connection…", "测试连接…")) { testing = true }.disabled(
-          !model.draft.isEmpty)
+        Button(language.text("Remove Key…", "移除密钥…"), role: .destructive) { removing = true }
+          .disabled(!workspace.hasKey || model.hasChanges)
       }.disabled(model.working || workspace.busy)
+      Divider()
+      if !model.status.isEmpty {
+        Text(model.status).font(.callout)
+      } else if model.hasChanges && !model.working {
+        Text(editHint).font(.callout).foregroundStyle(.secondary)
+      }
       HStack {
         if model.working {
           ProgressView().controlSize(.small)
           if model.currentAction == .test {
             Button(language.text("Cancel Test", "取消测试")) { operation?.cancel() }
           }
-        } else {
-          Text(model.status).fixedSize(horizontal: false, vertical: true)
         }
         Spacer()
-        Button(language.text("Done", "完成")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(
-          model.working)
+        Button(model.hasChanges ? language.text("Cancel", "取消") : language.text("Done", "完成")) {
+          dismiss()
+        }.keyboardShortcut(.cancelAction).disabled(model.working)
+        Button(language.text("Save and Allow", "保存并允许")) { run(.save) }
+          .buttonStyle(.borderedProminent).disabled(
+            !model.canSave || model.working || workspace.busy)
       }
     }
-    .padding(24).frame(width: 495)
+    .padding(22).frame(width: 500).fixedSize(horizontal: false, vertical: true)
     .interactiveDismissDisabled(model.working)
     .onDisappear { model.draft = "" }
     .alert(
-      language.text("Remove PDFPair’s API key from this Mac?", "移除本机上的 PDFPair 密钥？"),
+      language.text("Remove the saved service’s key from this Mac?", "移除本机上为当前服务保存的密钥？"),
       isPresented: $removing
     ) {
       Button(language.text("Cancel", "取消"), role: .cancel) {}
       Button(language.text("Remove", "移除"), role: .destructive) { run(.remove) }
     }
     .sheet(isPresented: $testing) {
-      ConsentSheet(target: model.workspace.target, language: language) { run(.test) }
+      if let configuration = workspace.configuration {
+        ConsentSheet(configuration: configuration, target: workspace.target, language: language) {
+          run(.test)
+        }
+      }
     }
+  }
+
+  private var editHint: String {
+    if model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return language.text("Enter your provider’s API base URL.", "请输入服务商提供的 API 基础地址。")
+    }
+    if model.modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return language.text("Enter your provider’s model ID.", "请输入服务商提供的模型 ID。")
+    }
+    if APIConfiguration(baseURL: model.baseURL, model: model.modelName) == nil {
+      return language.text(
+        "Check the model and use an HTTP or HTTPS URL without login details, a query or a fragment.",
+        "请检查模型名称，并使用不含登录信息、查询参数或片段的 HTTP 或 HTTPS 地址。")
+    }
+    if !model.canSave {
+      return language.text(
+        "Enter a valid API key without spaces or line breaks.", "请输入不含空格或换行的有效密钥。")
+    }
+    return language.text("Save your changes before testing.", "请先保存更改，再测试连接。")
+  }
+
+  private var fields: some View {
+    let urlLabel = language.text("API base URL", "API 基础地址")
+    let modelLabel = language.text("Model", "模型")
+    let keyLabel = language.text("API key", "API 密钥")
+    return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+      GridRow {
+        Text(urlLabel)
+        TextField("https://api.example.com/v1", text: $model.baseURL).accessibilityLabel(urlLabel)
+      }
+      Text(
+        language.text(
+          "Use the OpenAI-compatible API URL, including /v1 if required.",
+          "请填写兼容 OpenAI 接口的基础地址，按需保留 /v1。")
+      )
+      .font(.callout).foregroundStyle(.secondary).gridCellColumns(2)
+      GridRow {
+        Text(modelLabel)
+        TextField(
+          language.text("Model ID from your provider", "服务商提供的模型 ID"), text: $model.modelName
+        )
+        .accessibilityLabel(modelLabel)
+      }
+      GridRow {
+        Text(keyLabel)
+        SecureField(
+          model.requiresKey
+            ? language.text("Enter a new API key", "请输入新的 API 密钥")
+            : language.text("Leave blank to keep the saved key", "留空以沿用已保存的密钥"),
+          text: $model.draft
+        ).accessibilityLabel(keyLabel)
+      }
+    }
+    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
   }
 
   private func run(_ action: Connection.Action) {

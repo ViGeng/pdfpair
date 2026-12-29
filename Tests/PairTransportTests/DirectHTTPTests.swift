@@ -6,6 +6,22 @@ import Testing
 @testable import PairTransport
 
 struct DirectHTTPTests {
+    @Test func configuredClientPostsToTheHTTPService() async throws {
+        let server = try await Loopback()
+        defer { server.listener.cancel() }
+        var requests = server.requests.makeAsyncIterator()
+        let configuration = try #require(
+            APIConfiguration(baseURL: server.baseURL + "/custom/v1", model: "org/test:latest"))
+        let client = TUMClient(apiKey: "synthetic", configuration: configuration)
+        try await client.testConnection()
+        let request = try #require(await requests.next())
+        #expect(request.hasPrefix("POST /custom/v1/chat/completions HTTP/1.1\r\n"))
+        #expect(request.lowercased().contains("\r\nauthorization: bearer synthetic\r\n"))
+        let body = try #require(request.components(separatedBy: "\r\n\r\n").last)
+        let payload = try JSONDecoder().decode(Payload.self, from: Data(body.utf8))
+        #expect(payload.model == "org/test:latest")
+    }
+
     @Test func postsJSONWithoutFollowingRedirectsOrReplayingCookies() async throws {
         let server = try await Loopback()
         defer { server.listener.cancel() }
@@ -77,6 +93,7 @@ private struct Loopback: Sendable {
     let listener: NWListener
     let requests: AsyncStream<String>
     private let port: UInt16
+    var baseURL: String { "http://127.0.0.1:\(port)" }
 
     init() async throws {
         let parameters = NWParameters.tcp
@@ -113,7 +130,7 @@ private struct Loopback: Sendable {
 
     func request(_ path: String, timeout: TimeInterval = 3) -> URLRequest {
         var request = URLRequest(
-            url: URL(string: "http://127.0.0.1:\(port)\(path)")!, timeoutInterval: timeout)
+            url: URL(string: baseURL + path)!, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer synthetic", forHTTPHeaderField: "Authorization")
@@ -129,7 +146,10 @@ private struct Loopback: Sendable {
             guard let data, error == nil else { return }
             let bytes = buffer + data
             guard let split = bytes.range(of: Data("\r\n\r\n".utf8)),
-                bytes.count >= split.upperBound + json.utf8.count
+                let length = String(decoding: bytes[..<split.lowerBound], as: UTF8.self)
+                    .components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("content-length: ") }),
+                let count = Int(length.dropFirst("content-length: ".count)),
+                bytes.count >= split.upperBound + count
             else {
                 if !complete && bytes.count < 16_384 { receive(connection, bytes, received) }
                 return
@@ -142,6 +162,9 @@ private struct Loopback: Sendable {
             let path = request.split(separator: " ").dropFirst().first
             switch path {
             case "/stall": return
+            case "/custom/v1/chat/completions":
+                status = "200 OK"
+                body = try! success(#"[["r1","请最迟于 [[P1V1]] 转账 [[P1V2]]。"]]"#).body
             case "/v1/chat/completions":
                 status = "307 Temporary Redirect\r\nLocation: /unexpected\r\nSet-Cookie: sample=1; Path=/"
             case "/denied": status = "401 Unauthorized"

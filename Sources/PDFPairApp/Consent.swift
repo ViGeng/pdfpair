@@ -2,9 +2,21 @@ import PairCore
 import PairTransport
 import SwiftUI
 
-let host = TUMClient.baseURL
+struct HTTPWarning: View {
+  let language: InterfaceLanguage
+
+  var body: some View {
+    Label {
+      Text(language.httpWarning)
+    } icon: {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+    }
+    .font(.callout).fixedSize(horizontal: false, vertical: true)
+  }
+}
 
 struct ConsentSheet: View {
+  let configuration: APIConfiguration
   let target: TargetLanguage
   let language: InterfaceLanguage
   let confirm: () -> Void
@@ -14,17 +26,24 @@ struct ConsentSheet: View {
     VStack(alignment: .leading, spacing: 15) {
       Label(
         language.text("Test the connection?", "测试翻译连接？"),
-        systemImage: "exclamationmark.shield"
+        systemImage: "network"
       )
       .font(.title2.bold())
-      Text("TUM · " + TUMClient.model + " · " + language.targetName(target)).fontWeight(.medium)
-      Text(host).font(.system(.callout, design: .monospaced))
+      VStack(alignment: .leading, spacing: 5) {
+        Text(configuration.displayOrigin).font(.system(.body, design: .monospaced))
+          .lineLimit(2).truncationMode(.middle).help(configuration.displayOrigin)
+        HStack {
+          Text(configuration.model).fontWeight(.medium)
+            .lineLimit(1).truncationMode(.middle).help(configuration.model)
+          Text("· " + language.targetName(target)).foregroundStyle(.secondary).fixedSize()
+        }
+      }
       Text(ConnectionSample.sentence).italic()
       Text(
         language.text(
-          "PDFPair will send your API key and this fictional example once over unencrypted HTTP. It replaces the date and amount with placeholders. The test reads no files and sends no file names.",
-          "应用将通过明文 HTTP 发送 API 密钥和这句虚构示例。日期和金额会替换为占位符。测试仅发送一次，不读取文件，也不发送文件名。"))
-      Text(language.httpWarning).foregroundStyle(.secondary)
+          "PDFPair will send your API key and this fictional example once. It replaces the date and amount with placeholders. The test reads no files and sends no file names.",
+          "PDFPair 将发送一次 API 密钥和这句虚构示例，并用占位符替换日期和金额。测试不会读取文件，也不会发送文件名。"))
+      if configuration.isHTTP { HTTPWarning(language: language) }
       HStack {
         Spacer()
         Button(language.text("Cancel", "取消")) { dismiss() }.keyboardShortcut(.cancelAction)

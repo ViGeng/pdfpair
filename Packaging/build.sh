@@ -56,8 +56,9 @@ codesign --verify --deep --strict --verbose=2 "$stage/check/PDFPair.app"
 for workflow in "${workflows[@]}"; do
     diff -r "$disk/$workflow" "$stage/check/$workflow"
 done
-(cd "$stage/out" && shasum -a 256 PDFPair.dmg PDFPair.zip > SHA256SUMS)
 cp Guide.zh-Hans.md "$stage/out/"
+python3 Packaging/check-release.py "$stage/out"
+(cd "$stage/out" && shasum -a 256 PDFPair.dmg PDFPair.zip Guide.zh-Hans.md > SHA256SUMS)
 mkdir "$destination"
 cp "$stage/out/"* "$destination/"
 ditto --norsrc "$app" "$destination/PDFPair.app"

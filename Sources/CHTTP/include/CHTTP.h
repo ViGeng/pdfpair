@@ -3,12 +3,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#if __has_include("../LocalEndpoint.h")
-#include "../LocalEndpoint.h"
-#else
-#define PDFPAIR_BASE_URL "http://pdfpair.invalid/v1"
-#endif
-
 typedef enum {
     PPHTTPFailed,
     PPHTTPComplete,

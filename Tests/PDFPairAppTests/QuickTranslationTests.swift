@@ -125,7 +125,7 @@ struct QuickTranslationTests {
     try manager.copyItem(at: f.url, to: second)
     // The alternate directory holds the same inode so that only the folder identity changes.
     if replaceFolder { try manager.linkItem(at: second, to: replacement) }
-    let model = Workspace(engine: StubEngine(), store: f.store) { [client = f.client] _ in
+    let model = Workspace(engine: StubEngine(), store: f.store) { [client = f.client] _, _ in
       if replaceFolder {
         try FileManager.default.moveItem(at: folder, to: previous)
         try FileManager.default.moveItem(at: other, to: folder)

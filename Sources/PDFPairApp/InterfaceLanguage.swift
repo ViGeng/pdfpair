@@ -1,5 +1,15 @@
 import Foundation
 import PairCore
+import PairTransport
+
+extension APIConfiguration {
+  var displayOrigin: String {
+    guard let url = URLComponents(string: baseURL), let scheme = url.scheme,
+      let host = url.percentEncodedHost
+    else { return "" }
+    return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
+  }
+}
 
 enum InterfaceLanguage: String, CaseIterable, Sendable {
   case english
@@ -28,7 +38,7 @@ enum InterfaceLanguage: String, CaseIterable, Sendable {
 
   var httpWarning: String {
     text(
-      "HTTP is unencrypted. Others could read or change the data. Use only a trusted TUM network or VPN.",
-      "HTTP 未加密，数据可能被截取或篡改。请仅在可信的 TUM 内网或 VPN 中使用。")
+      "HTTP is unencrypted. Others could read your API key or change the text in transit.",
+      "HTTP 未加密。传输中的 API 密钥可能被窃取，文字也可能被篡改。")
   }
 }

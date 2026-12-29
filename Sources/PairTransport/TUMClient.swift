@@ -1,24 +1,36 @@
-import CHTTP
 import Foundation
 import PairCore
 
 public struct TUMClient: ModelClient, CustomStringConvertible, CustomDebugStringConvertible {
-    package static let baseURL = PDFPAIR_BASE_URL
-    package static let model = "qwen4"
-    static let endpoint = baseURL + "/chat/completions"
+    // Tests inject a sender and exercise the real request format without a configured service.
+    static let baseURL = "http://pdfpair.invalid/v1"
+    static let testConfiguration = APIConfiguration(baseURL: baseURL, model: "qwen4")!
 
     private let apiKey: String
+    private let configuration: APIConfiguration
+    private let legacyTemplate: Bool
     private let send: @Sendable (URLRequest) async throws -> HTTPReply
 
     public var description: String { "TUMClient" }
     public var debugDescription: String { description }
 
-    public init(apiKey: String) {
-        self.init(apiKey: apiKey, send: DirectHTTP.send)
+    package init(apiKey: String, configuration: APIConfiguration, legacyTemplate: Bool = false) {
+        self.init(apiKey: apiKey, configuration: configuration, legacyTemplate: legacyTemplate) { request in
+            try await DirectHTTP.send(request, to: configuration)
+        }
     }
 
-    init(apiKey: String, send: @escaping @Sendable (URLRequest) async throws -> HTTPReply) {
+    init(apiKey: String) {
+        self.init(apiKey: apiKey) { _ in throw PairError.unreachable }
+    }
+
+    init(
+        apiKey: String, configuration: APIConfiguration = testConfiguration, legacyTemplate: Bool = false,
+        send: @escaping @Sendable (URLRequest) async throws -> HTTPReply
+    ) {
         self.apiKey = apiKey
+        self.configuration = configuration
+        self.legacyTemplate = legacyTemplate
         self.send = send
     }
 
@@ -146,20 +158,18 @@ public struct TUMClient: ModelClient, CustomStringConvertible, CustomDebugString
         guard !apiKey.isEmpty, apiKey.utf8.allSatisfy({ (33...126).contains($0) }) else {
             throw PairError.unauthorized
         }
-        guard let url = URL(string: Self.endpoint) else {
-            throw PairError.unavailable
-        }
         var request = URLRequest(
-            url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+            url: configuration.endpoint, cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: 90)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let payload = ChatRequest(
+            model: configuration.model,
             messages: [
                 .init(role: "system", content: system), .init(role: "user", content: user),
-            ], maxTokens: 4096)
+            ], chatTemplateKwargs: legacyTemplate ? ["enable_thinking": false] : nil, maxTokens: 4096)
         do {
             request.httpBody = try Self.encode(payload)
             try Task.checkCancellation()
@@ -189,11 +199,11 @@ private struct ChatRequest: Encodable {
         let role: String
         let content: String
     }
-    let model = TUMClient.model
+    let model: String
     let messages: [Message]
     let temperature = 0
     let stream = false
-    let chatTemplateKwargs = ["enable_thinking": false]
+    let chatTemplateKwargs: [String: Bool]?
     let maxTokens: Int
 }
 

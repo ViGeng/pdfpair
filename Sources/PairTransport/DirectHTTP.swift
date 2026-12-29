@@ -9,10 +9,11 @@ struct HTTPReply: Sendable {
 }
 
 enum DirectHTTP {
-    // URLSession upgrades this HTTP-only lab endpoint to HTTPS before sending the request.
-    static func send(_ request: URLRequest) async throws -> HTTPReply {
-        guard request.url?.absoluteString == TUMClient.endpoint else { throw PairError.invalidResponse }
-        guard request.url?.host != "pdfpair.invalid" else { throw PairError.unreachable }
+    // The transport must keep the exact scheme and destination the user confirmed.
+    static func send(_ request: URLRequest, to configuration: APIConfiguration) async throws -> HTTPReply {
+        guard request.url?.absoluteString == configuration.endpoint.absoluteString else {
+            throw PairError.invalidResponse
+        }
         return try await post(request)
     }
 
@@ -38,7 +39,7 @@ enum DirectHTTP {
     private static func perform(_ request: URLRequest, cancelled: @escaping () -> Bool) throws
         -> HTTPReply
     {
-        guard let url = request.url, url.scheme == "http", request.httpMethod == "POST",
+        guard let url = request.url, url.scheme == "http" || url.scheme == "https", request.httpMethod == "POST",
             let body = request.httpBody, !body.isEmpty, request.timeoutInterval > 0
         else { throw PairError.invalidResponse }
         let header = request.value(forHTTPHeaderField: "Authorization").map { "Authorization: " + $0 }

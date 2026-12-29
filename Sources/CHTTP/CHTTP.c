@@ -93,7 +93,7 @@ PPHTTPResponse pp_http_post(const char *url, const char *authorization, const vo
             goto cleanup;                                                                          \
     } while (0)
     SET(CURLOPT_URL, url);
-    SET(CURLOPT_PROTOCOLS_STR, "http");
+    SET(CURLOPT_PROTOCOLS_STR, "http,https");
     SET(CURLOPT_PROXY, "");
     SET(CURLOPT_FOLLOWLOCATION, 0L);
     SET(CURLOPT_NOSIGNAL, 1L);

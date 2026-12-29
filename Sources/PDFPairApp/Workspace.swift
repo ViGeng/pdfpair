@@ -15,18 +15,26 @@ struct Review {
 
 @MainActor @Observable
 final class Workspace {
-  let store: any CredentialStore
   let engine: any PDFEngine
-  let client: @Sendable (String) throws -> any ModelClient
+  let credentials: (APIConfiguration) -> any CredentialStore
+  let client: @Sendable (String, APIConfiguration) throws -> any ModelClient
   private let preferences: UserDefaults?
   private static let languageKey = "interfaceLanguage"
   private static let layoutKey = "exportLayout"
   private static let permissionKey = "approvedTranslationService"
-  private let serviceID: Data
+  private(set) var configuration: APIConfiguration?
+  private(set) var hasKey: Bool
+
+  private var serviceID: Data? {
+    guard let configuration else { return nil }
+    return Data(SHA256.hash(data: Data((configuration.baseURL + "\n" + configuration.model).utf8)))
+  }
+
   private var sessionAllowed = false
   var remoteAllowed: Bool {
     get {
       // Re-read shared preferences so a running Finder batch sees revocation.
+      guard hasKey, let serviceID else { return false }
       let allowed = sessionAllowed
       guard let preferences else { return allowed }
       return preferences.data(forKey: Self.permissionKey) == serviceID
@@ -34,6 +42,7 @@ final class Workspace {
     set {
       guard !busy else { return }
       if newValue {
+        guard hasKey, let serviceID else { return }
         preferences?.set(serviceID, forKey: Self.permissionKey)
       } else {
         preferences?.removeObject(forKey: Self.permissionKey)
@@ -94,21 +103,32 @@ final class Workspace {
   var busy: Bool { running != nil }
 
   init(
-    engine: any PDFEngine, store: any CredentialStore, preferences: UserDefaults? = nil,
-    service: String = TUMClient.baseURL, model: String = TUMClient.model,
-    client: @escaping @Sendable (String) throws -> any ModelClient
+    engine: any PDFEngine, credentials: @escaping (APIConfiguration) -> any CredentialStore,
+    preferences: UserDefaults?, configuration: APIConfiguration?, hasKey: Bool = true,
+    client: @escaping @Sendable (String, APIConfiguration) throws -> any ModelClient
   ) {
     self.engine = engine
-    self.store = store
+    self.credentials = credentials
     self.client = client
     self.preferences = preferences
-    serviceID = Data(SHA256.hash(data: Data((service + "\n" + model).utf8)))
-    sessionAllowed = preferences?.data(forKey: Self.permissionKey) == serviceID
+    self.configuration = configuration
+    self.hasKey = hasKey && configuration != nil
     selectedLayout =
       preferences?.string(forKey: Self.layoutKey) == "sideBySide" ? .sideBySide : .translationOnly
     language =
       preferences?.string(forKey: Self.languageKey)
       .flatMap(InterfaceLanguage.init(rawValue:)) ?? .english
+  }
+
+  func update(_ configuration: APIConfiguration, hasKey: Bool) {
+    remoteAllowed = false
+    self.configuration = configuration
+    self.hasKey = hasKey
+    preferences?.set(
+      ["baseURL": configuration.baseURL, "model": configuration.model, "hasKey": hasKey],
+      forKey: "translationConnection")
+    clearResult()
+    if hasKey { remoteAllowed = true }
   }
 
   private func clearResult() {
@@ -255,8 +275,8 @@ final class Workspace {
         switch input {
         case .example: translator = Example()
         case .file:
-          guard remoteAllowed else { throw ReviewFailure.permissionRequired }
-          let remote = try client(try await store.read())
+          guard remoteAllowed, let configuration else { throw ReviewFailure.permissionRequired }
+          let remote = try client(try await credentials(configuration).read(), configuration)
           guard remoteAllowed else { throw ReviewFailure.permissionRequired }
           translator = remote
         }
@@ -293,65 +313,6 @@ final class Workspace {
           if case AppFailure.credentialMissing = error { needsCredential = true }
           problem = error
         }
-      }
-    }
-  }
-}
-
-@MainActor @Observable
-final class Connection {
-  enum Action { case save, remove, test }
-  var draft = ""
-  private(set) var status = ""
-  private(set) var currentAction: Action?
-  var working: Bool { currentAction != nil }
-  let workspace: Workspace
-
-  init(_ workspace: Workspace) { self.workspace = workspace }
-
-  func perform(_ action: Action) async {
-    guard !working else { return }
-    let language = workspace.language
-    currentAction = action
-    status = ""
-    defer { currentAction = nil }
-    do {
-      switch action {
-      case .save:
-        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = ""
-        guard !value.isEmpty, value.utf8.allSatisfy({ (33...126).contains($0) }) else {
-          status = language.text(
-            "Enter a valid API key without spaces or line breaks.", "请输入不含空格或换行的有效密钥。")
-          return
-        }
-        try await workspace.store.save(value)
-        workspace.remoteAllowed = true
-        status = language.text(
-          "The key is saved. The connection has not been tested.",
-          "密钥已保存。尚未测试连接。")
-      case .remove:
-        draft = ""
-        try await workspace.store.remove()
-        workspace.remoteAllowed = false
-        status = language.text(
-          "The local keychain no longer contains a PDFPair key.", "本机钥匙串中已无 PDFPair 密钥。")
-      case .test:
-        let client = try workspace.client(try await workspace.store.read())
-        try Task.checkCancellation()
-        try await client.testConnection(target: workspace.target)
-        status = language.text(
-          "The example passed the format, date and amount checks. Verify each translation against the original.",
-          "示例译文通过了格式、日期和金额检查。实际翻译仍需核对。")
-      }
-    } catch {
-      switch error {
-      case is CancellationError: status = language.text("The test was cancelled.", "已取消测试。")
-      case PairError.invalidResponse, PairError.incomplete, PairError.tooLarge:
-        status = language.text(
-          "The service replied, but the example failed validation. Try again later.",
-          "已收到回复，但示例译文未通过检查。请稍后重试。")
-      default: status = message(for: error, in: language)
       }
     }
   }

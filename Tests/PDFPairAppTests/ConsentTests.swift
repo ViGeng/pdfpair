@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import PairCore
+import PairTransport
 import Testing
 
 @testable import PDFPairApp
@@ -13,11 +14,13 @@ struct ConsentTests {
     let suite = "PDFPairTests.\(UUID().uuidString)"
     let preferences = try #require(UserDefaults(suiteName: suite))
     defer { preferences.removePersistentDomain(forName: suite) }
-    func launch(_ service: String = "test-a", model: String = "test-model") -> Workspace {
+    func launch(_ service: String = "https://a.example.org/v1", model: String = "test-model")
+      -> Workspace
+    {
       Workspace(
-        engine: StubEngine(), store: f.store, preferences: preferences, service: service,
-        model: model
-      ) { [client = f.client] _ in client }
+        engine: StubEngine(), store: f.store, preferences: preferences,
+        configuration: APIConfiguration(baseURL: service, model: model)
+      ) { [client = f.client] _, _ in client }
     }
 
     let app = launch()
@@ -33,7 +36,7 @@ struct ConsentTests {
     await settings.perform(.save)
     app.settingsClosed()
     #expect(app.remoteAllowed)
-    #expect(!launch("test-b").remoteAllowed)
+    #expect(!launch("https://b.example.org/v1").remoteAllowed)
     #expect(!launch(model: "another").remoteAllowed)
     #expect(await f.client.requests == 0)
     app.startTranslation()

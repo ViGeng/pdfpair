@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -13,11 +14,23 @@ enum AppFailure: Error {
 
 /// The app never probes the Keychain on launch. Only explicit user actions reach this actor.
 actor LocalCredentials: CredentialStore {
+  private let account: String
+
+  static func serverID(_ baseURL: String) -> Data {
+    Data(SHA256.hash(data: Data(baseURL.utf8)))
+  }
+
+  init(baseURL: String, legacyServer: Data?) {
+    let identity = Self.serverID(baseURL)
+    // Build 9 stored its only credential under a fixed service and account.
+    account = identity == legacyServer ? "qwen4" : identity.base64EncodedString()
+  }
+
   private var item: [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "com.weigeng.pdfpair.tum",
-      kSecAttrAccount as String: "qwen4",
+      kSecAttrAccount as String: account,
       kSecAttrSynchronizable as String: false,
     ]
   }
@@ -42,7 +55,7 @@ actor LocalCredentials: CredentialStore {
     var status = SecItemUpdate(item as CFDictionary, changes as CFDictionary)
     if status == errSecItemNotFound {
       var addition = item
-      addition[kSecAttrLabel as String] = "PDFPair · TUM qwen4"
+      addition[kSecAttrLabel as String] = "PDFPair API key"
       addition[kSecValueData as String] = Data(value.utf8)
       status = SecItemAdd(addition as CFDictionary, nil)
     }

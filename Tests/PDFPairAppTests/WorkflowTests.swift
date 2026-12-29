@@ -1,10 +1,25 @@
 import AppKit
 import PDFKit
 import PairCore
+import PairTransport
 import SwiftUI
 import Testing
 
 @testable import PDFPairApp
+
+let testConfiguration = APIConfiguration(baseURL: "https://example.org/v1", model: "test-model")!
+
+extension Workspace {
+  convenience init(
+    engine: any PDFEngine, store: any CredentialStore, preferences: UserDefaults? = nil,
+    configuration: APIConfiguration? = testConfiguration,
+    client: @escaping @Sendable (String, APIConfiguration) throws -> any ModelClient
+  ) {
+    self.init(
+      engine: engine, credentials: { _ in store }, preferences: preferences,
+      configuration: configuration, client: client)
+  }
+}
 
 actor MemoryStore: CredentialStore {
   var value: String?
@@ -67,7 +82,7 @@ struct Fixture {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     url = folder.appendingPathComponent("Zahlungshinweis.pdf")
     try Example.document().write(to: url, options: .withoutOverwriting)
-    workspace = Workspace(engine: StubEngine(), store: store, client: { [client] _ in client })
+    workspace = Workspace(engine: StubEngine(), store: store, client: { [client] _, _ in client })
     workspace.remoteAllowed = true
   }
 

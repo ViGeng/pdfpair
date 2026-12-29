@@ -35,11 +35,11 @@ struct Pipeline {
 
     func respond(_ request: URLRequest) throws -> HTTPReply {
       calls += 1
-      #expect(request.url?.absoluteString == TUMClient.baseURL + "/chat/completions")
+      #expect(request.url?.absoluteString == testConfiguration.baseURL + "/chat/completions")
       #expect(request.httpMethod == "POST")
       let data = try #require(request.httpBody)
       let payload = try JSONDecoder().decode(Payload.self, from: data)
-      #expect(payload.model == "qwen4")
+      #expect(payload.model == testConfiguration.model)
       let user = try #require(payload.messages.last?["content"])
       let rows = try JSONDecoder().decode([Row].self, from: Data(user.utf8))
       #expect(
@@ -83,8 +83,8 @@ struct Pipeline {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
     try await confirmation("The probe made one request", expectedCount: 1) { sent in
-      let model = Workspace(engine: liveEngine(), store: fixture.store) { value in
-        TUMClient(apiKey: value) { request in
+      let model = Workspace(engine: liveEngine(), store: fixture.store) { value, config in
+        TUMClient(apiKey: value, configuration: config) { request in
           sent()
           let data = try #require(request.httpBody)
           let payload = try JSONDecoder().decode(Endpoint.Payload.self, from: data)
@@ -127,8 +127,8 @@ struct Pipeline {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
     let stop = Stop()
-    let model = Workspace(engine: liveEngine(), store: fixture.store) { value in
-      TUMClient(apiKey: value) { _ in
+    let model = Workspace(engine: liveEngine(), store: fixture.store) { value, config in
+      TUMClient(apiKey: value, configuration: config) { _ in
         await stop.cancel()
         return HTTPReply(status: 200, body: Data())
       }
@@ -187,8 +187,8 @@ struct Pipeline {
     let url = fixture.folder.appendingPathComponent("Rechnung.pdf")
     try source.write(to: url, options: .withoutOverwriting)
     let endpoint = Endpoint(target, scenario)
-    let model = Workspace(engine: liveEngine(), store: fixture.store) { value in
-      TUMClient(apiKey: value) { try await endpoint.respond($0) }
+    let model = Workspace(engine: liveEngine(), store: fixture.store) { value, config in
+      TUMClient(apiKey: value, configuration: config) { try await endpoint.respond($0) }
     }
     let connection = Connection(model)
     connection.draft = "1"
@@ -251,7 +251,7 @@ struct Pipeline {
   func realExample(target: TargetLanguage, layout: ExportLayout) async throws {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
-    let model = Workspace(engine: liveEngine(), store: fixture.store) { _ in
+    let model = Workspace(engine: liveEngine(), store: fixture.store) { _, _ in
       Issue.record("The example attempted to create a model client.")
       throw PairError.unavailable
     }

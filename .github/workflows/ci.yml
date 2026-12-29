@@ -1,0 +1,112 @@
+name: CI and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    if: github.event.deleted != true
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+
+      - name: Check the release tag
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw -o - Packaging/Info.plist)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::The tag must match v followed by the app version in Packaging/Info.plist."
+            exit 1
+          fi
+
+      - name: Check Apple silicon and Swift 6
+        run: |
+          [[ $(uname -m) == arm64 ]]
+          xcrun swift --version | grep -F 'Swift version 6.'
+
+      - name: Lint the app and packaging files
+        run: |
+          xcrun swift-format lint --strict --recursive Sources/PDFPairApp Tests/PDFPairAppTests Packaging/Icon.swift
+          plutil -lint Packaging/Info.plist Packaging/*.lproj/ServicesMenu.strings
+          plutil -lint Packaging/*.workflow/Contents/{Info.plist,document.wflow} Packaging/*.workflow/Contents/Resources/*.lproj/ServicesMenu.strings
+          bash -n Packaging/build.sh
+
+      - name: Test the debug build
+        run: xcrun swift test
+
+      - name: Test the release build
+        run: xcrun swift test -c release
+
+      - name: Build and verify the distribution
+        run: |
+          Packaging/build.sh "$RUNNER_TEMP/distribution"
+          cd "$RUNNER_TEMP/distribution"
+          xcrun lipo -verify_arch arm64 PDFPair.app/Contents/MacOS/PDFPair
+          shasum -a 256 -c SHA256SUMS
+
+      - name: Stage the verified assets
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          overwrite: true
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/distribution/PDFPair.dmg
+            ${{ runner.temp }}/distribution/PDFPair.zip
+            ${{ runner.temp }}/distribution/Guide.zh-Hans.md
+            ${{ runner.temp }}/distribution/SHA256SUMS
+
+  release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: Verify the release manifest
+        run: sha256sum PDFPair.dmg PDFPair.zip Guide.zh-Hans.md | diff -u SHA256SUMS -
+
+      - name: Publish the verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_COMMIT: ${{ needs.verify.outputs.commit }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ $current != "$VERIFIED_COMMIT" ]]; then
+            echo "::error::The tag no longer points to the verified commit."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "PDFPair $GITHUB_REF_NAME" --notes-file - \
+            PDFPair.dmg PDFPair.zip Guide.zh-Hans.md SHA256SUMS <<'NOTES'
+          PDFPair runs on Apple silicon Macs with macOS 14 or later. Download the DMG or ZIP, or run `brew install --cask vigeng/tap/pdfpair` once the tap has updated. Both archives include optional Finder Quick Actions. The app is ad hoc signed and has not been notarized by Apple.
+
+          The built-in example runs offline. PDFPair ships without a server address or credentials. Homebrew upgrades preserve your saved connection, permission and Keychain entry. Older builds with a compiled server need one-time setup unless you already migrated the connection.
+
+          Open **Connection** and enter your provider's OpenAI-compatible API base URL, model and API key. Include `/v1` if your provider requires it. Choose **Save and Allow**, then **Test Connection** to review and send a sample. Translation sends extracted text to your provider. Use only a service authorized to receive your documents.
+
+          For instructions in Simplified Chinese, download `Guide.zh-Hans.md`. To verify all three downloads, place them beside `SHA256SUMS` and run `shasum -a 256 -c SHA256SUMS`.
+          NOTES

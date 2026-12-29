@@ -1,5 +1,6 @@
 import AppKit
 import PairCore
+import PairTransport
 import SwiftUI
 import Testing
 
@@ -15,7 +16,8 @@ func nativeSnapshots(_ language: InterfaceLanguage) async throws {
     .appendingPathComponent(".build/app-snapshots", isDirectory: true)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let model = Workspace(
-    engine: liveEngine(), store: f.store, client: { [client = f.client] _ in client })
+    engine: liveEngine(), store: f.store, configuration: nil,
+    client: { [client = f.client] _, _ in client })
   model.language = language
   func capture(_ state: String) throws {
     try render(state, Home(workspace: model).frame(width: 580, height: 485))
@@ -66,7 +68,17 @@ func nativeSnapshots(_ language: InterfaceLanguage) async throws {
   #expect(!model.remoteAllowed)
   try capture("permission-required")
   let settings = Connection(model)
-  try render("settings", ConnectionSheet(model: settings))
+  #expect(model.configuration == nil && !settings.canSave && !settings.canTest)
+  try render("settings-empty", ConnectionSheet(model: settings))
+  settings.baseURL = "https://api.example.org/v1"
+  settings.modelName = "example-model"
+  settings.draft = "1"
+  await settings.perform(.save)
+  let configuration = try #require(model.configuration)
+  #expect(!configuration.isHTTP && !settings.hasChanges)
+  try render("settings", ConnectionSheet(model: Connection(model)))
+  model.remoteAllowed = false
+  try capture("permission-revoked")
   model.remoteAllowed = true
   model.settingsClosed()
   #expect(model.running == nil)
@@ -74,7 +86,29 @@ func nativeSnapshots(_ language: InterfaceLanguage) async throws {
   try capture("ready")
   model.layout = .sideBySide
   try capture("ready-side-by-side")
-  try render("test-consent", ConsentSheet(target: model.target, language: language) {})
+  try render(
+    "test-consent",
+    ConsentSheet(configuration: configuration, target: model.target, language: language) {})
+  let httpService = try #require(
+    APIConfiguration(
+      baseURL: "http://translations.department.example.org:8080/team-a/v1",
+      model: String(repeating: "long-model-", count: 15)))
+  let http = Workspace(engine: StubEngine(), store: f.store, configuration: httpService) {
+    [client = f.client] _, _ in client
+  }
+  http.language = language
+  http.select([f.url])
+  http.remoteAllowed = true
+  try render("http-compact", Home(workspace: http).frame(width: 540, height: 475))
+  let edit = Connection(http)
+  try render("settings-http", ConnectionSheet(model: edit))
+  try render(
+    "test-consent-http",
+    ConsentSheet(configuration: httpService, target: http.target, language: language) {})
+  edit.baseURL = "http://other.example.org/v1"
+  #expect(edit.hasChanges && edit.requiresKey && !edit.canTest && !edit.canSave)
+  try render("settings-changed-server", ConnectionSheet(model: edit))
+  await f.store.remove()
   model.startTranslation()
   model.select([f.url])
   try render("busy-compact", Home(workspace: model).frame(width: 540, height: 475))

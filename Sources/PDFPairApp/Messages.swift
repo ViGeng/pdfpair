@@ -8,8 +8,8 @@ func message(for error: Error, in language: InterfaceLanguage = .english) -> Str
   switch error {
   case ReviewFailure.permissionRequired:
     language.text(
-      "Open Connection in PDFPair and allow remote translation for this service.",
-      "请打开 PDFPair 的「连接设置」，允许使用当前服务进行远程翻译。")
+      "Open Connection in PDFPair to set up a service and allow remote translation.",
+      "请打开 PDFPair 的「连接设置」，配置翻译服务并允许远程翻译。")
   case ReviewFailure.selectionChanged:
     language.text(
       "The selection changed. Check the document and export settings, then retry.",
@@ -41,7 +41,7 @@ func message(for error: Error, in language: InterfaceLanguage = .english) -> Str
       "The example does not match the built-in translation. Check the app version.",
       "示例内容与预译文本不匹配。请检查应用版本。")
   case AppFailure.credentialMissing:
-    language.text("Open Connection and save your TUM API key first.", "请先打开「连接设置」，保存 TUM API 密钥。")
+    language.text("Open Connection and save an API key first.", "请先打开「连接设置」，保存 API 密钥。")
   case AppFailure.credentialAccess:
     language.text(
       "Unlock the local keychain and allow PDFPair to access it, then try again.",
@@ -52,8 +52,8 @@ func message(for error: Error, in language: InterfaceLanguage = .english) -> Str
       "认证失败。请在「连接设置」中替换密钥，确认你有使用权限。")
   case PairError.unreachable:
     language.text(
-      "PDFPair could not reach TUM. Check the network or VPN and the service status.",
-      "无法连接 TUM 服务。请检查内网或 VPN，并确认服务正在运行。")
+      "PDFPair could not reach the service. Check the API base URL and your network.",
+      "无法连接翻译服务。请检查 API 基础地址和网络连接。")
   case PairError.timedOut:
     language.text(
       "The connection timed out. Check your network or try again later.", "连接超时。请检查网络或稍后重试。")
