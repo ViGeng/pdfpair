@@ -11,8 +11,8 @@ extension ConversionWarning {
         "第 \(page) 页含有裁切区域外的内容，左侧已转为图片。")
     case .noExtractableText(let page):
       return language.text(
-        "Page \(page) has no extractable text. The original page appears on the right.",
-        "第 \(page) 页没有可提取的正文，右侧保留了原页。")
+        "Page \(page) has no extractable text. PDFPair kept that page untranslated.",
+        "第 \(page) 页没有可提取的正文，已保留原页。")
     case .uncertainPosition(let page):
       return language.text(
         "PDFPair could not reliably locate some text on page \(page). Please check the original.",

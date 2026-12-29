@@ -13,20 +13,10 @@ struct Home: View {
   private var language: InterfaceLanguage { workspace.language }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 13) {
+    VStack(alignment: .leading, spacing: 10) {
       header
       document
-      HStack {
-        Text(language.text("Translate to", "翻译为")).fontWeight(.medium)
-        Spacer()
-        Picker(language.text("Translate to", "翻译为"), selection: $workspace.target) {
-          ForEach(TargetLanguage.allCases, id: \.self) { target in
-            Text(language.targetName(target)).tag(target)
-          }
-        }
-        .labelsHidden().pickerStyle(.segmented)
-        .accessibilityLabel(language.text("Translate to", "翻译为"))
-      }.disabled(workspace.busy)
+      exportOptions
 
       if workspace.source != nil {
         HStack {
@@ -82,12 +72,38 @@ struct Home: View {
         }.disabled(workspace.busy)
       }
       Text(
-        language.text(
-          "Compare each page with its translation. Your original PDF stays unchanged.",
-          "左侧是原页，右侧是译文。原文件保持不变。")
-      )
-      .foregroundStyle(.secondary)
+        workspace.layout == .sideBySide
+          ? language.text(
+            "Compare each page with its translation. Your original PDF stays unchanged.",
+            "左侧是原页，右侧是译文。原文件保持不变。")
+          : language.text(
+            "PDFPair saves only the translated pages. Your original PDF stays unchanged.",
+            "PDFPair 只将译文页保存到新 PDF 中。原文件保持不变。")
+      ).foregroundStyle(.secondary)
     }
+  }
+
+  private var exportOptions: some View {
+    HStack(spacing: 16) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(language.text("Translate to", "翻译为")).fontWeight(.medium)
+        Picker(language.text("Translate to", "翻译为"), selection: $workspace.target) {
+          ForEach(TargetLanguage.allCases, id: \.self) { target in
+            Text(language.targetName(target)).tag(target)
+          }
+        }
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        Text(language.text("Layout", "版式")).fontWeight(.medium)
+        Picker(language.text("Layout", "版式"), selection: $workspace.layout) {
+          ForEach(ExportLayout.allCases, id: \.self) { layout in
+            Text(language.layoutName(layout)).tag(layout)
+          }
+        }
+      }
+    }
+    .labelsHidden().pickerStyle(.segmented).controlSize(.small)
+    .disabled(workspace.busy)
   }
 
   private var actions: some View {
@@ -165,7 +181,8 @@ struct Home: View {
         if panel.runModal() == .OK { workspace.select(panel.urls) }
       }.keyboardShortcut("o")
     }
-    .padding(20).frame(maxWidth: .infinity, minHeight: 100)
+    .padding(.horizontal, 20).padding(.vertical, 14)
+    .frame(maxWidth: .infinity, minHeight: 90)
     .background(Color.accentColor.opacity(hovering ? 0.16 : 0.06), in: .rect(cornerRadius: 14))
     .overlay {
       RoundedRectangle(cornerRadius: 14)

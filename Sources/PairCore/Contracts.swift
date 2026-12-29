@@ -5,6 +5,10 @@ public enum TargetLanguage: String, Sendable, CaseIterable {
     case english = "en"
 }
 
+public enum ExportLayout: CaseIterable, Sendable {
+    case sideBySide, translationOnly
+}
+
 public struct TextBlock: Sendable, Equatable {
     /// IDs must be unique across the document. Pages start at one.
     public let id: String
@@ -28,8 +32,10 @@ public typealias ProgressSink = @Sendable (PairProgress) -> Void
 
 public protocol Translator: Sendable {
     /// Return a nonblank translation for every ID or throw. Honor task cancellation.
-    func translate(_ blocks: [TextBlock], target: TargetLanguage,
-                   progress: @escaping ProgressSink) async throws -> [String: String]
+    func translate(
+        _ blocks: [TextBlock], target: TargetLanguage,
+        progress: @escaping ProgressSink
+    ) async throws -> [String: String]
 }
 
 public protocol ModelClient: Translator {
@@ -63,8 +69,10 @@ public struct Conversion: Sendable {
 
 public protocol PDFEngine: Sendable {
     /// Keep geometry private. Validate coverage before rendering. Never write files.
-    func convert(_ source: Data, target: TargetLanguage, translator: any Translator,
-                 progress: @escaping ProgressSink) async throws -> Conversion
+    func convert(
+        _ source: Data, target: TargetLanguage, layout: ExportLayout, translator: any Translator,
+        progress: @escaping ProgressSink
+    ) async throws -> Conversion
 }
 
 public enum PairError: Error, Sendable, Equatable {

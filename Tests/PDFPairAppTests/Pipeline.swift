@@ -146,9 +146,37 @@ struct Pipeline {
       ])
   }
 
+  private func translation(in document: PDFDocument, layout: ExportLayout) throws -> String {
+    #expect(document.pageCount == 1)
+    let page = try #require(document.page(at: 0))
+    let sideBySide = layout == .sideBySide
+    let size = CGSize(width: sideBySide ? 1190 : 595, height: 842)
+    #expect(page.bounds(for: .mediaBox).size == size)
+    let fullText = try #require(page.string)
+    #expect(fullText.components(separatedBy: "Zahlungshinweis").count - 1 == (sideBySide ? 1 : 0))
+    let frame = CGRect(x: sideBySide ? 595 : 0, y: 0, width: 595, height: 842)
+    let text = try #require(page.selection(for: frame)?.string)
+    #expect(!text.contains("Zahlungshinweis"))
+    #expect(!text.contains("Bitte überweisen"))
+    return text
+  }
+
   @MainActor
-  @Test(arguments: TargetLanguage.allCases, Scenario.allCases)
-  func conversion(target: TargetLanguage, scenario: Scenario) async throws {
+  @Test(arguments: TargetLanguage.allCases, ExportLayout.allCases)
+  func conversion(target: TargetLanguage, layout: ExportLayout) async throws {
+    try await runConversion(target: target, layout: layout, scenario: .success)
+  }
+
+  @MainActor
+  @Test(arguments: TargetLanguage.allCases, Scenario.allCases.filter { $0 != .success })
+  func failedConversion(target: TargetLanguage, scenario: Scenario) async throws {
+    try await runConversion(target: target, layout: .sideBySide, scenario: scenario)
+  }
+
+  @MainActor
+  private func runConversion(target: TargetLanguage, layout: ExportLayout, scenario: Scenario)
+    async throws
+  {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
     let source = try Example.document(lines: [
@@ -166,12 +194,20 @@ struct Pipeline {
     await connection.perform(.save)
     model.select([url])
     model.target = target
+    model.layout = layout
     #expect(await endpoint.calls == 0)
     #expect(await fixture.store.reads == 0)
-    let occupied = fixture.folder.appendingPathComponent("Rechnung - \(target.rawValue).pdf")
+    let stem =
+      "Rechnung - \(target.rawValue)" + (layout == .translationOnly ? " - translation" : "")
+    let occupied = fixture.folder.appendingPathComponent(stem + ".pdf")
     try Data([42]).write(to: occupied, options: .withoutOverwriting)
-    model.confirmed(try #require(model.review()))
+    let review = try #require(model.review())
+    #expect(review.layout == layout)
+    model.confirmed(review)
     await model.running?.value
+    #expect(model.source == .file(url))
+    #expect(model.layout == layout)
+    #expect(model.target == target)
     #expect(await endpoint.calls == 1)
     #expect(try Data(contentsOf: url) == source)
     #expect(try Data(contentsOf: occupied) == Data([42]))
@@ -193,12 +229,9 @@ struct Pipeline {
     #expect(model.failure == nil)
     #expect(model.warnings.isEmpty)
     let result = try #require(model.result)
-    #expect(result.lastPathComponent == "Rechnung - \(target.rawValue) (2).pdf")
+    #expect(result.lastPathComponent == stem + " (2).pdf")
     let document = try #require(PDFDocument(url: result))
-    let page = try #require(document.page(at: 0))
-    let right = try #require(
-      page.selection(for: CGRect(x: 595, y: 0, width: 595, height: 842))?.string)
-    let compact = right.filter { !$0.isWhitespace }
+    let compact = try translation(in: document, layout: layout).filter { !$0.isWhitespace }
     let expected =
       target == .chinese
       ? ["付款通知", "最迟于2030年5月15日", "转账48,50EUR", "2027年3月18日16:00", "期限为14天"]
@@ -210,37 +243,42 @@ struct Pipeline {
   }
 
   @MainActor
-  @Test(arguments: TargetLanguage.allCases)
-  func realExample(target: TargetLanguage) async throws {
+  @Test(arguments: TargetLanguage.allCases, ExportLayout.allCases)
+  func realExample(target: TargetLanguage, layout: ExportLayout) async throws {
     let fixture = try Fixture()
     defer { try? fixture.clean() }
     let model = Workspace(engine: liveEngine(), store: fixture.store) { _ in
       Issue.record("The example attempted to create a model client.")
       throw PairError.unavailable
     }
+    model.layout = layout
     model.choose(.example)
     model.target = target
     model.saveIn(fixture.folder)
     model.startExample { fixture.folder }
     await model.running?.value
+    #expect(model.source == .example)
+    #expect(model.layout == layout)
+    #expect(model.target == target)
     #expect(await fixture.store.reads == 0)
     #expect(model.warnings.isEmpty)
     let result = try #require(model.result)
+    let suffix = layout == .translationOnly ? " - translation.pdf" : ".pdf"
+    #expect(result.lastPathComponent.hasSuffix(" - \(target.rawValue)" + suffix))
     let document = try #require(PDFDocument(url: result))
-    #expect(document.pageCount == 1)
+    let text = try translation(in: document, layout: layout)
+    #expect(text.contains(target == .chinese ? "最迟于" : "due by"))
+    #expect(text.contains(target == .chinese ? "2030 年 4 月账单" : "Statement for April 2030"))
+    #expect(text.contains(target == .chinese ? "虚构示例" : "FICTIONAL SAMPLE"))
+    #expect(text.contains(target == .chinese ? "请勿重复扣减" : "do not deduct it again"))
+    #expect(text.contains(target == .chinese ? "第 1 页，共 1 页" : "Page 1 of 1"))
+    #expect(!text.contains("FIKTIVES MUSTER"))
+    guard layout == .sideBySide else { return }
     let page = try #require(document.page(at: 0))
-    #expect(page.bounds(for: .mediaBox).size == CGSize(width: 1190, height: 842))
     let left = try #require(
       page.selection(for: CGRect(x: 0, y: 0, width: 595, height: 842))?.string)
-    let right = try #require(
-      page.selection(for: CGRect(x: 595, y: 0, width: 595, height: 842))?.string)
     #expect(left.contains("Zahlungshinweis"))
-    #expect(right.contains(target == .chinese ? "最迟于" : "due by"))
-    #expect(right.contains(target == .chinese ? "2030 年 4 月账单" : "Statement for April 2030"))
     #expect(left.contains("FIKTIVES MUSTER"))
-    #expect(right.contains(target == .chinese ? "虚构示例" : "FICTIONAL SAMPLE"))
-    #expect(right.contains(target == .chinese ? "请勿重复扣减" : "do not deduct it again"))
-    #expect(right.contains(target == .chinese ? "第 1 页，共 1 页" : "Page 1 of 1"))
     let lines = try #require(page.selection(for: page.bounds(for: .mediaBox))?.selectionsByLine())
     for value in ["64,00 EUR", "-15,50 EUR", "48,50 EUR"] {
       let boxes = lines.filter { $0.string?.contains(value) == true }.map { $0.bounds(for: page) }

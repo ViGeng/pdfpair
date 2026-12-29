@@ -7,6 +7,7 @@ struct Review: Identifiable {
   let input: Source
   let version: FileVersion?
   let target: TargetLanguage
+  let layout: ExportLayout
   let destination: Destination
 }
 
@@ -33,6 +34,15 @@ final class Workspace {
   private(set) var directory: URL?
   var target = TargetLanguage.chinese {
     didSet { if oldValue != target { clearResult() } }
+  }
+  private var selectedLayout = ExportLayout.sideBySide
+  var layout: ExportLayout {
+    get { selectedLayout }
+    set {
+      guard !busy, newValue != selectedLayout else { return }
+      selectedLayout = newValue
+      clearResult()
+    }
   }
   private(set) var progress: PairProgress?
   private(set) var result: URL?
@@ -142,7 +152,7 @@ final class Workspace {
         version = current
       }
       return Review(
-        id: revision, input: source, version: version, target: target,
+        id: revision, input: source, version: version, target: target, layout: layout,
         destination: try Destination(directory))
     } catch {
       if case AppFailure.changed = error { reset() }
@@ -176,7 +186,7 @@ final class Workspace {
   private func perform(_ review: Review) {
     guard !busy else { return }
     guard revision == review.id, source == review.input, version == review.version,
-      target == review.target, directory == review.destination.url
+      target == review.target, layout == review.layout, directory == review.destination.url
     else {
       problem = ReviewFailure.selectionChanged
       return
@@ -185,7 +195,7 @@ final class Workspace {
     clearResult()
     let id = UUID()
     current = id
-    running = Task { [self, target] in
+    running = Task { [self] in
       defer {
         running = nil
         isCancelling = false
@@ -206,7 +216,9 @@ final class Workspace {
         case .file: translator = try client(try await store.read())
         }
         try Task.checkCancellation()
-        let output = try await engine.convert(data, target: target, translator: translator) {
+        let output = try await engine.convert(
+          data, target: review.target, layout: review.layout, translator: translator
+        ) {
           [weak self] value in
           Task { @MainActor in
             guard let self, self.busy, self.current == id else { return }
@@ -214,7 +226,8 @@ final class Workspace {
           }
         }
         result = try await Output.publish(
-          output.pdf, in: review.destination, source: input, target: target, language: language)
+          output.pdf, in: review.destination, source: input, target: review.target,
+          layout: review.layout, language: language)
         renderingWarnings = output.warnings
       } catch {
         if error is CancellationError || Task.isCancelled {

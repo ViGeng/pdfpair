@@ -19,6 +19,13 @@ enum InterfaceLanguage: String, CaseIterable, Sendable {
     }
   }
 
+  func layoutName(_ layout: ExportLayout) -> String {
+    switch layout {
+    case .sideBySide: text("Side by side", "双语对照")
+    case .translationOnly: text("Translation only", "仅译文")
+    }
+  }
+
   var httpWarning: String {
     text(
       "HTTP is unencrypted. Others could read or change the data. Use only a trusted TUM network or VPN.",

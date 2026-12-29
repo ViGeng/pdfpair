@@ -60,6 +60,12 @@ func nativeSnapshots(_ language: InterfaceLanguage) async throws {
   try capture("oversized-input")
   model.select([f.url])
   try capture("ready")
+  model.layout = .translationOnly
+  let single = try #require(model.review())
+  try render(
+    "consent-translation-only",
+    ConsentSheet(review: single, target: single.target, language: language) {})
+  model.layout = .sideBySide
   let review = try #require(model.review())
   try render("consent", ConsentSheet(review: review, target: review.target, language: language) {})
   try render("test-consent", ConsentSheet(review: nil, target: model.target, language: language) {})
@@ -90,6 +96,8 @@ func nativeSnapshots(_ language: InterfaceLanguage) async throws {
   try render("connection-failed", ConnectionSheet(model: settings))
   model.choose(.example)
   try capture("offline-demo")
+  model.layout = .translationOnly
+  try capture("offline-translation-only")
   model.saveIn(f.folder)
   model.startExample { f.folder }
   await model.running?.value

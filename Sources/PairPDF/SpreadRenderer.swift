@@ -4,6 +4,7 @@ import PairCore
 struct SpreadRenderer {
     let layout: PageLayout
     let target: TargetLanguage
+    let exportLayout: ExportLayout
     var warnings = [ConversionWarning]()
     var translated = 0
 
@@ -14,8 +15,9 @@ struct SpreadRenderer {
         let size = rotated ? CGSize(width: crop.height, height: crop.width) : crop.size
         let transform = ref.getDrawingTransform(
             .cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true)
-        var spread = CGRect(x: 0, y: 0, width: size.width * 2, height: size.height)
-        let mediaBox = NSData(bytes: &spread, length: MemoryLayout<CGRect>.size)
+        let originalWidth = exportLayout == .sideBySide ? size.width : 0
+        var bounds = CGRect(x: 0, y: 0, width: originalWidth + size.width, height: size.height)
+        let mediaBox = NSData(bytes: &bounds, length: MemoryLayout<CGRect>.size)
         context.beginPDFPage([kCGPDFContextMediaBox: mediaBox] as CFDictionary)
         defer { context.endPDFPage() }
 
@@ -32,19 +34,21 @@ struct SpreadRenderer {
         let background = try Backdrop(crop: crop, draw: original)
         try Task.checkCancellation()
         let number = layout.number
-        context.saveGState()
-        context.concatenate(transform)
-        context.clip(to: crop)
-        // Clipping alone can leak off-crop glyphs into searches on the opposite half.
-        if (layout.uncertain && crop != ref.getBoxRect(.mediaBox))
-            || annotations.contains(where: { !crop.contains($0.bounds) })
-        {
-            try background.paint(in: context)
-            warnings.append(.rasterizedOriginal(page: number))
-        } else {
-            original(context)
+        if exportLayout == .sideBySide {
+            context.saveGState()
+            context.concatenate(transform)
+            context.clip(to: crop)
+            // Clipping alone can leak off-crop glyphs into searches on the opposite half.
+            if (layout.uncertain && crop != ref.getBoxRect(.mediaBox))
+                || annotations.contains(where: { !crop.contains($0.bounds) })
+            {
+                try background.paint(in: context)
+                warnings.append(.rasterizedOriginal(page: number))
+            } else {
+                original(context)
+            }
+            context.restoreGState()
         }
-        context.restoreGState()
 
         if layout.blocks.isEmpty {
             warnings.append(.noExtractableText(page: number))
@@ -57,7 +61,7 @@ struct SpreadRenderer {
             }
         }
         let placements = try compose(on: background, answers: answers)
-        let position = transform.concatenating(CGAffineTransform(translationX: size.width, y: 0))
+        let position = transform.concatenating(CGAffineTransform(translationX: originalWidth, y: 0))
         context.saveGState()
         context.concatenate(position)
         context.clip(to: crop)

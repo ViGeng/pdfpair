@@ -1,14 +1,23 @@
 import AppKit
+import PairCore
 import Testing
 
 @testable import PDFPairApp
 
-@Test func strictDiagnosticArguments() {
-  #expect(Entry.diagnosticTarget(["--demo-pdf", "zh"]) == .chinese)
-  #expect(Entry.diagnosticTarget(["--demo-pdf", "en"]) == .english)
-  #expect(Entry.diagnosticTarget(["--demo-pdf"]) == nil)
-  #expect(Entry.diagnosticTarget(["--demo-pdf", "de"]) == nil)
-  #expect(Entry.diagnosticTarget(["--demo-pdf", "en", "anything"]) == nil)
+@Test func strictDiagnosticArguments() throws {
+  for (code, language) in [("zh", TargetLanguage.chinese), ("en", .english)] {
+    let args = ["--demo-pdf", code]
+    let pair = try #require(Entry.diagnosticOptions(args))
+    #expect(pair.target == language && pair.layout == .sideBySide)
+    let single = try #require(Entry.diagnosticOptions(args + ["--translation-only"]))
+    #expect(single.target == language && single.layout == .translationOnly)
+  }
+  for invalid in [
+    ["--demo-pdf"], ["--demo-pdf", "de"], ["--demo-pdf", "en", "anything"],
+    ["--demo-pdf", "--translation-only"], ["--demo-pdf", "en", "--translation-only", "file.pdf"],
+  ] {
+    #expect(Entry.diagnosticOptions(invalid) == nil)
+  }
 }
 
 @MainActor

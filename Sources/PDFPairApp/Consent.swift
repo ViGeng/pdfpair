@@ -23,6 +23,7 @@ struct ConsentSheet: View {
       Text("TUM · qwen4 · " + language.targetName(target)).fontWeight(.medium)
       Text(host).font(.system(.callout, design: .monospaced))
       if let review {
+        LabeledContent(language.text("Layout", "版式"), value: language.layoutName(review.layout))
         ScrollView {
           VStack(alignment: .leading, spacing: 6) {
             Text(language.text("Original PDF", "原件")).fontWeight(.medium)

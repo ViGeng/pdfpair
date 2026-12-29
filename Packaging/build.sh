@@ -36,6 +36,8 @@ codesign --verify --deep --strict --verbose=2 "$app"
 for target in zh en; do
     "$binary" --demo-pdf "$target" > "$stage/$target.pdf"
     [[ $(head -c 5 "$stage/$target.pdf") == '%PDF-' ]]
+    "$binary" --demo-pdf "$target" --translation-only > "$stage/$target-only.pdf"
+    [[ $(head -c 5 "$stage/$target-only.pdf") == '%PDF-' ]]
 done
 mkdir "$stage/out"
 workflow="Translate PDF.workflow"

@@ -43,7 +43,7 @@ actor StubClient: ModelClient {
 
 struct StubEngine: PDFEngine {
   func convert(
-    _ source: Data, target: TargetLanguage, translator: any Translator,
+    _ source: Data, target: TargetLanguage, layout: ExportLayout, translator: any Translator,
     progress: @escaping ProgressSink
   ) async throws -> Conversion {
     progress(.extracting(completed: 1, total: 1))

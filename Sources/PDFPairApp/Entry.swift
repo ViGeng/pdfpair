@@ -6,12 +6,13 @@ struct Entry {
   static func main() async {
     let arguments = Array(CommandLine.arguments.dropFirst())
     if arguments.contains(where: { $0.hasPrefix("--demo-pdf") }) {
-      guard let target = diagnosticTarget(arguments), isatty(STDOUT_FILENO) == 0 else {
+      guard let demo = diagnosticOptions(arguments), isatty(STDOUT_FILENO) == 0 else {
         exit(EX_USAGE)
       }
       do {
         let output = try await liveEngine().convert(
-          Example.document(), target: target, translator: Example(), progress: { _ in })
+          Example.document(), target: demo.target, layout: demo.layout, translator: Example(),
+          progress: { _ in })
         guard output.warnings.isEmpty, output.pdf.starts(with: Data("%PDF-".utf8)) else {
           exit(EX_DATAERR)
         }
@@ -22,11 +23,16 @@ struct Entry {
     runApplication()
   }
 
-  nonisolated static func diagnosticTarget(_ arguments: [String]) -> TargetLanguage? {
-    guard arguments.count == 2, arguments.first == "--demo-pdf" else { return nil }
-    switch arguments.last {
-    case "zh": return .chinese
-    case "en": return .english
+  nonisolated static func diagnosticOptions(_ arguments: [String]) -> (
+    target: TargetLanguage, layout: ExportLayout
+  )? {
+    guard arguments.first == "--demo-pdf",
+      arguments.count == 2 || (arguments.count == 3 && arguments.last == "--translation-only")
+    else { return nil }
+    let layout: ExportLayout = arguments.count == 2 ? .sideBySide : .translationOnly
+    switch arguments[1] {
+    case "zh": return (.chinese, layout)
+    case "en": return (.english, layout)
     default: return nil
     }
   }

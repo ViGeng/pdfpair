@@ -15,12 +15,12 @@ private struct Stub: Translator {
 }
 
 private func convert(
-    _ source: Data, to language: TargetLanguage = .english,
+    _ source: Data, to language: TargetLanguage = .english, layout: ExportLayout = .sideBySide,
     progress: @escaping ProgressSink = { _ in },
     reply: @escaping @Sendable ([TextBlock], TargetLanguage) throws -> [String: String]
 ) async throws -> Conversion {
     try await DocumentEngine().convert(
-        source, target: language, translator: Stub(reply: reply), progress: progress)
+        source, target: language, layout: layout, translator: Stub(reply: reply), progress: progress)
 }
 
 private func halves(_ page: PDFPage) -> (String, String) {
@@ -92,6 +92,32 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
     }
 }
 
+@Test func translationOnlyPreservesCroppedPageOrderAndRotation() async throws {
+    let headings = ["合同", "账单", "说明", "付款"]
+    let output = try await convert(Fixture.mixedPages(), to: .chinese, layout: .translationOnly) { blocks, _ in
+        Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, headings[$0.page - 1]) })
+    }
+    #expect(output.warnings.isEmpty)
+    let doc = try #require(PDFDocument(data: output.pdf))
+    #expect(doc.pageCount == headings.count)
+    for (index, heading) in headings.enumerated() {
+        let page = try #require(doc.page(at: index))
+        let width = 285 + 5 * index
+        let height = 200 + 4 * index
+        let size =
+            index.isMultiple(of: 2)
+            ? CGSize(width: width, height: height) : CGSize(width: height, height: width)
+        let bounds = CGRect(origin: .zero, size: size)
+        #expect(page.bounds(for: .mediaBox) == bounds)
+        let text = try #require(page.selection(for: bounds)?.string)
+        #expect(text.contains(heading))
+        #expect(text.contains("-12,04"))
+        #expect(text.contains("DE-042"))
+        let searchable = try #require(page.string)
+        #expect(!searchable.contains("Vertragsbedingungen"))
+    }
+}
+
 @Test func rejectsBeforeTranslation() async throws {
     let locked = try #require(PDFDocument(data: Fixture.pdf([[("Brief", 10, 10)]])))
     let encrypted = try #require(
@@ -131,14 +157,18 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
     }
 }
 
-@Test func unsafeAndUntranslatedRegions() async throws {
+@Test(arguments: ExportLayout.allCases)
+func unsafeAndUntranslatedRegions(layout: ExportLayout) async throws {
     let source = Fixture.pdf([
         [
             ("Zahlung", 25, 205), ("Saldo -123,45 €", 25, 165),
             ("Brief", 25, 120), ("Name", 25, 60),
         ], [],
-    ])
-    let output = try await convert(source) { blocks, _ in
+    ]) { context in
+        context.setFillColor(CGColor.black)
+        context.fill(CGRect(x: 280, y: 120, width: 20, height: 20))
+    }
+    let output = try await convert(source, layout: layout) { blocks, _ in
         Dictionary(
             uniqueKeysWithValues: zip(
                 blocks.map(\.id),
@@ -149,14 +179,33 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
     #expect(output.warnings.contains(.unchangedText(page: 1, count: 1)))
     #expect(output.warnings.contains(.noExtractableText(page: 2)))
     let doc = try #require(PDFDocument(data: output.pdf))
-    let (_, right) = halves(try #require(doc.page(at: 0)))
-    #expect(right.contains("-123,45"))
-    #expect(!right.contains("Balance"))
-    #expect(!right.contains("overflow"))
-    #expect(right.contains("Payment"))
+    let page = try #require(doc.page(at: 0))
+    let offset = layout == .sideBySide ? 340 : 0
+    let area = CGRect(x: offset, y: 0, width: 340, height: 260)
+    let text = try #require(page.selection(for: area)?.string)
+    #expect(text.contains("-123,45"))
+    #expect(!text.contains("Balance"))
+    #expect(!text.contains("overflow"))
+    #expect(text.contains("Payment"))
+    #expect(!text.contains("Zahlung"))
+
+    // The second page has no text. Its drawing must still appear in the translated area.
+    let second = try #require(doc.page(at: 1)?.pageRef)
+    #expect(second.getBoxRect(.mediaBox).width == area.maxX)
+    let sample = try #require(
+        CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+    sample.setFillColor(CGColor.white)
+    sample.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+    sample.translateBy(x: -area.minX - 290, y: -130)
+    sample.drawPDFPage(second)
+    let pixel = try #require(sample.data)
+    #expect(pixel.load(as: UInt8.self) < 128)
 }
 
-@Test func annotationsAndOutsideCropStayLocal() async throws {
+@Test(arguments: ExportLayout.allCases)
+func annotationsAndOutsideCropStayLocal(layout: ExportLayout) async throws {
     let doc = try #require(
         PDFDocument(
             data: Fixture.pdf([
@@ -167,17 +216,19 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
     let page = try #require(doc.page(at: 0))
     page.setBounds(CGRect(x: 20, y: 20, width: 180, height: 170), for: .cropBox)
     let annotation = PDFAnnotation(
-        bounds: CGRect(x: 30, y: 40, width: 100, height: 25), forType: .freeText, withProperties: nil)
+        bounds: CGRect(x: 130, y: 40, width: 100, height: 25), forType: .freeText, withProperties: nil)
     annotation.contents = "Local annotation"
     page.addAnnotation(annotation)
-    let output = try await convert(try #require(doc.dataRepresentation())) { blocks, _ in
+    let output = try await convert(try #require(doc.dataRepresentation()), layout: layout) { blocks, _ in
         #expect(blocks.map(\.text) == ["Brief"])
         return ["p1-b1": "Letter"]
     }
     #expect(output.warnings.contains(.imagesOrAnnotations(page: 1)))
+    #expect(output.warnings.contains(.rasterizedOriginal(page: 1)) == (layout == .sideBySide))
     let result = try #require(PDFDocument(data: output.pdf))
-    let (_, right) = halves(try #require(result.page(at: 0)))
-    #expect(!right.contains("Outside"))
+    let text = try #require(result.page(at: 0)?.string)
+    #expect(text.contains("Letter"))
+    #expect(!text.contains("Outside"))
 }
 
 @Test func honorsCancellation() async throws {

@@ -158,7 +158,7 @@ enum Output {
   /// Stage privately in the destination directory. Publication is the cancellation cutoff.
   static func publish(
     _ data: Data, in destination: Destination, source: Source, target: TargetLanguage,
-    language: InterfaceLanguage = .english
+    layout: ExportLayout = .sideBySide, language: InterfaceLanguage = .english
   )
     async throws -> URL
   {
@@ -187,7 +187,7 @@ enum Output {
     }
     let base =
       (shortened.isEmpty || shortened.hasPrefix(".") ? "PDFPair" : shortened) + " - "
-      + target.rawValue
+      + target.rawValue + (layout == .translationOnly ? " - translation" : "")
     for number in 1...9999 {
       try Task.checkCancellation()
       let suffix = number == 1 ? "" : " (\(number))"

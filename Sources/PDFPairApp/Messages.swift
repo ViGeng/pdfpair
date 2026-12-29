@@ -8,8 +8,8 @@ func message(for error: Error, in language: InterfaceLanguage = .english) -> Str
   switch error {
   case ReviewFailure.selectionChanged:
     language.text(
-      "The selection changed. Review the file, target language and folder, then confirm again.",
-      "选择已改变。请核对文件、语言和保存位置，再重新确认。")
+      "The selection changed. Review the document and export settings, then confirm again.",
+      "选择已改变。请核对文件和导出设置，再重新确认。")
   case ReviewFailure.folderChanged:
     language.text(
       "The output folder changed or is unavailable. Choose a folder and confirm again.",

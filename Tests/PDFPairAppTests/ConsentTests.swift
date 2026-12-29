@@ -83,7 +83,7 @@ struct ConsentTests {
   }
 
   enum Mutation: CaseIterable {
-    case replace, edit, link, reselect, language, destination, replaceDirectory
+    case replace, edit, link, reselect, language, layout, destination, replaceDirectory
   }
 
   @Test(arguments: Mutation.allCases)
@@ -117,6 +117,9 @@ struct ConsentTests {
     case .language:
       model.target = .english
       model.target = .chinese
+    case .layout:
+      model.layout = .translationOnly
+      model.layout = .sideBySide
     case .destination:
       model.saveIn(fixture.folder)
       model.saveIn(folder)
@@ -137,6 +140,37 @@ struct ConsentTests {
     #expect(await fixture.store.reads == 0)
     #expect(await fixture.client.requests == 0)
     #expect(try fm.contentsOfDirectory(atPath: folder.path).isEmpty)
+  }
+
+  @Test func layoutChangesRequireReviewAndPreserveSavedFiles() async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    let initial = try #require(model.review())
+    #expect(initial.layout == .sideBySide)
+    model.layout = .translationOnly
+    model.confirmed(initial)
+    #expect(model.running == nil)
+    #expect(await fixture.store.reads == 0)
+    model.target = .english
+    model.language = .chinese
+    let single = try #require(model.review())
+    #expect(single.layout == .translationOnly)
+    #expect(single.target == .english)
+    #expect(single.input == initial.input && single.destination == initial.destination)
+    await fixture.store.save("1")
+    model.confirmed(single)
+    model.layout = .sideBySide
+    #expect(model.layout == .translationOnly)
+    await model.running?.value
+    let saved = try #require(model.result)
+    #expect(!model.warnings.isEmpty)
+    model.layout = .sideBySide
+    #expect(model.result == nil && model.warnings.isEmpty)
+    #expect(model.source == initial.input)
+    #expect(FileManager.default.fileExists(atPath: saved.path))
+    #expect(await fixture.client.requests == 1)
   }
 
   @Test func missingCredentialAndFreshConfirmation() async throws {

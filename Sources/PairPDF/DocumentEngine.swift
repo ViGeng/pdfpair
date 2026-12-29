@@ -5,8 +5,8 @@ public struct DocumentEngine: PDFEngine {
     public init() {}
 
     public func convert(
-        _ source: Data, target: TargetLanguage, translator: any Translator,
-        progress: @escaping ProgressSink
+        _ source: Data, target: TargetLanguage, layout exportLayout: ExportLayout = .sideBySide,
+        translator: any Translator, progress: @escaping ProgressSink
     ) async throws -> Conversion {
         try Task.checkCancellation()
         guard source.count <= 64 * 1024 * 1024 else { throw PairError.tooLarge }
@@ -64,7 +64,7 @@ public struct DocumentEngine: PDFEngine {
             try Task.checkCancellation()
             guard let page = document.page(at: index) else { throw PairError.renderFailed }
             try autoreleasepool {
-                var renderer = SpreadRenderer(layout: layout, target: target)
+                var renderer = SpreadRenderer(layout: layout, target: target, exportLayout: exportLayout)
                 try renderer.draw(page, into: context, answers: answers)
                 warnings += renderer.warnings
                 translated += renderer.translated
