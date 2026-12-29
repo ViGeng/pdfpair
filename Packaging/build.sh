@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if [[ $# != 1 || $1 != /* || -e $1 || -L $1 ]]; then
+    echo "Supply a fresh absolute output directory." >&2
+    exit 64
+fi
+destination=$1
+mkdir -p .build
+stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
+trap 'rm -r "$stage"' EXIT
+disk="$stage/disk"
+app="$disk/PDFPair.app"
+binary="$app/Contents/MacOS/PDFPair"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/PDFPair.iconset"
+
+xcrun swift build -c release --product PDFPair -Xswiftc -gnone
+bin=$(xcrun swift build -c release --show-bin-path)
+install -m 755 "$bin/PDFPair" "$binary"
+xcrun strip -S "$binary"
+plutil -lint Packaging/Info.plist
+cp Packaging/Info.plist "$app/Contents/"
+xcrun swift -swift-version 6 Packaging/Icon.swift "$stage/PDFPair.iconset"
+iconutil -c icns "$stage/PDFPair.iconset" -o "$app/Contents/Resources/PDFPair.icns"
+if LC_ALL=C grep -aq '/Users/' "$binary"; then
+    echo "Release contains a development path." >&2
+    exit 1
+fi
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+
+# The diagnostic exits with an error on any demo rendering warning.
+for target in zh en; do
+    "$binary" --demo-pdf "$target" > "$stage/$target.pdf"
+    [[ $(head -c 5 "$stage/$target.pdf") == '%PDF-' ]]
+done
+mkdir "$stage/out"
+ditto -c -k --norsrc --keepParent "$app" "$stage/out/PDFPair.zip"
+ln -s /Applications "$disk/Applications"
+hdiutil create -quiet -volname PDFPair -fs HFS+ -format UDZO -srcfolder "$disk" "$stage/out/PDFPair.dmg"
+hdiutil verify "$stage/out/PDFPair.dmg"
+ditto -x -k "$stage/out/PDFPair.zip" "$stage/check"
+codesign --verify --deep --strict --verbose=2 "$stage/check/PDFPair.app"
+(cd "$stage/out" && shasum -a 256 PDFPair.dmg PDFPair.zip > SHA256SUMS)
+cp Guide.zh-Hans.md "$stage/out/"
+mkdir "$destination"
+cp "$stage/out/"* "$destination/"
+ditto --norsrc "$app" "$destination/PDFPair.app"
+codesign --verify --deep --strict "$destination/PDFPair.app"

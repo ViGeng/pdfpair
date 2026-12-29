@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+output/
+Sources/CHTTP/LocalEndpoint.h

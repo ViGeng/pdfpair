@@ -1,0 +1,63 @@
+import Foundation
+
+public enum TargetLanguage: String, Sendable, CaseIterable {
+    case chinese = "zh-Hans"
+    case english = "en"
+}
+
+public struct TextBlock: Sendable, Equatable {
+    /// IDs must be unique across the document. Pages start at one.
+    public let id: String
+    public let page: Int
+    public let text: String
+
+    public init(id: String, page: Int, text: String) {
+        self.id = id
+        self.page = page
+        self.text = text
+    }
+}
+
+public enum PairProgress: Sendable, Equatable {
+    case extracting(completed: Int, total: Int)
+    case translating(completed: Int, total: Int)
+    case rendering(completed: Int, total: Int)
+}
+
+public typealias ProgressSink = @Sendable (PairProgress) -> Void
+
+public protocol Translator: Sendable {
+    /// Return a nonblank translation for every ID or throw. Honor task cancellation.
+    func translate(_ blocks: [TextBlock], target: TargetLanguage,
+                   progress: @escaping ProgressSink) async throws -> [String: String]
+}
+
+public protocol ModelClient: Translator {
+    func testConnection(target: TargetLanguage) async throws
+}
+
+package enum ConnectionSample {
+    package static let sentence = "Bitte überweisen Sie bis zum 15. Mai 2030 genau 48,50 EUR."
+}
+
+public struct Conversion: Sendable {
+    public let pdf: Data
+    /// Warnings are user-facing Simplified Chinese and must contain no document text.
+    public let warnings: [String]
+
+    public init(pdf: Data, warnings: [String] = []) {
+        self.pdf = pdf
+        self.warnings = warnings
+    }
+}
+
+public protocol PDFEngine: Sendable {
+    /// Keep geometry private. Validate coverage before rendering. Never write files.
+    func convert(_ source: Data, target: TargetLanguage, translator: any Translator,
+                 progress: @escaping ProgressSink) async throws -> Conversion
+}
+
+public enum PairError: Error, Sendable, Equatable {
+    case unavailable, invalidPDF, lockedPDF, noText, incomplete, renderFailed
+    case unauthorized, unreachable, timedOut, rateLimited, server, invalidResponse, tooLarge
+}

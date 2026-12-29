@@ -1,0 +1,222 @@
+import Darwin
+import Foundation
+import PairCore
+import Testing
+
+@testable import PDFPairApp
+
+@MainActor
+struct ConsentTests {
+  @Test func metadataBeforeReviewDoesNotInvalidateTheDocument() async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    let previous = try #require(model.review())
+    try markUsed(fixture.url)
+    let review = try #require(model.review())
+    #expect(review.version != previous.version)
+    #expect(review.version == (try FileVersion.selected(fixture.url)))
+    model.confirmed(previous)
+    #expect(model.running == nil)
+    #expect(await fixture.store.reads == 0)
+    await fixture.store.save("1")
+    model.confirmed(review)
+    await model.running?.value
+    #expect(model.result != nil)
+    #expect(await fixture.client.requests == 1)
+  }
+
+  @Test func metadataDuringConfirmationRequiresFreshConsent() async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    let review = try #require(model.review())
+    try markUsed(fixture.url)
+    model.confirmed(review)
+    await model.running?.value
+    #expect(model.failure?.contains("重新确认") == true)
+    #expect(model.source == .file(fixture.url))
+    #expect(model.directory == fixture.folder)
+    #expect(await fixture.store.reads == 0)
+    #expect(await fixture.client.requests == 0)
+    await fixture.store.save("1")
+    model.confirmed(try #require(model.review()))
+    await model.running?.value
+    #expect(model.result != nil)
+    #expect(await fixture.client.requests == 1)
+  }
+
+  private func markUsed(_ url: URL) throws {
+    let result = "test".withCString { setxattr(url.path, "org.pdfpair.test", $0, 4, 0, 0) }
+    try #require(result == 0)
+  }
+
+  @Test(arguments: [true, false])
+  func sameLengthRewriteIsDetected(beforeReview: Bool) async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    let version = try #require(model.version)
+    let review = beforeReview ? nil : model.review()
+    let handle = try FileHandle(forWritingTo: fixture.url)
+    try handle.write(contentsOf: Data("!".utf8))
+    try #require(futimens(handle.fileDescriptor, [version.modified, version.modified]) == 0)
+    try handle.close()
+    let changed = try FileVersion.selected(fixture.url)
+    #expect(changed.inode == version.inode)
+    #expect(changed.size == version.size)
+    #expect(changed.modified.tv_sec == version.modified.tv_sec)
+    #expect(changed.modified.tv_nsec == version.modified.tv_nsec)
+    if let review {
+      model.confirmed(review)
+      await model.running?.value
+    } else {
+      #expect(model.review() == nil)
+    }
+    #expect(model.source == nil)
+    #expect(model.failure != nil)
+    #expect(await fixture.store.reads == 0)
+    #expect(await fixture.client.requests == 0)
+  }
+
+  enum Mutation: CaseIterable {
+    case replace, edit, link, reselect, language, destination, replaceDirectory
+  }
+
+  @Test(arguments: Mutation.allCases)
+  func revoked(_ mutation: Mutation) async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    let url = fixture.url
+    let folder = fixture.folder.appendingPathComponent("output")
+    let fm = FileManager.default
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    await fixture.store.save("1")
+    model.select([url])
+    model.saveIn(folder)
+    let review = try #require(model.review())
+
+    switch mutation {
+    case .replace:
+      try Example.document(lines: ["Neuer Brief"]).write(to: url, options: .atomic)
+    case .edit:
+      let handle = try FileHandle(forWritingTo: url)
+      try handle.write(contentsOf: Data("%PDF-1.6".utf8))
+      try handle.close()
+    case .link:
+      let other = fixture.folder.appendingPathComponent("other.pdf")
+      try fm.moveItem(at: url, to: other)
+      try fm.createSymbolicLink(at: url, withDestinationURL: other)
+    case .reselect:
+      model.select([url])
+      model.saveIn(folder)
+    case .language:
+      model.target = .english
+      model.target = .chinese
+    case .destination:
+      model.saveIn(fixture.folder)
+      model.saveIn(folder)
+    case .replaceDirectory:
+      try fm.moveItem(at: folder, to: fixture.folder.appendingPathComponent("old"))
+      try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    model.confirmed(review)
+    await model.running?.value
+    #expect(model.failure != nil)
+    #expect(model.result == nil)
+    if mutation == .replaceDirectory {
+      #expect(model.source == .file(url))
+      #expect(model.directory == nil)
+      #expect(model.failure?.contains("保存文件夹") == true)
+      #expect(model.review() == nil)
+    }
+    #expect(await fixture.store.reads == 0)
+    #expect(await fixture.client.requests == 0)
+    #expect(try fm.contentsOfDirectory(atPath: folder.path).isEmpty)
+  }
+
+  @Test func missingCredentialAndFreshConfirmation() async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    let previous = try #require(model.review())
+    model.confirmed(previous)
+    await model.running?.value
+    #expect(model.needsCredential)
+    let connection = Connection(model)
+    connection.draft = "1"
+    await connection.perform(.save)
+    model.settingsClosed()
+    #expect(!model.needsCredential)
+    #expect(await fixture.client.requests == 0)
+    model.confirmed(previous)
+    #expect(model.running == nil)
+    #expect(await fixture.store.reads == 1)
+    model.confirmed(try #require(model.review()))
+    await model.running?.value
+    #expect(model.result != nil)
+    #expect(await fixture.client.requests == 1)
+  }
+
+  enum PickerEvent: CaseIterable { case none, open, reselect, openThenExample }
+
+  @Test(arguments: PickerEvent.allCases, [true, false])
+  func offlinePicker(event: PickerEvent, accepted: Bool) async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    await fixture.store.save("1")
+    let model = fixture.workspace
+    let app = AppDelegate(workspace: model)
+    model.choose(.example)
+    let folder = fixture.folder.appendingPathComponent("demo")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    model.startExample {
+      switch event {
+      case .none: break
+      case .open: app.receive([fixture.url])
+      case .reselect: model.choose(.example)
+      case .openThenExample:
+        app.receive([fixture.url])
+        model.choose(.example)
+      }
+      return accepted ? folder : nil
+    }
+    await model.running?.value
+    if event == .none && accepted {
+      #expect(model.result != nil)
+      #expect(model.directory == folder)
+    } else {
+      #expect(model.result == nil && model.directory != folder)
+      #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+    if event == .open {
+      #expect(model.source == .file(fixture.url))
+      model.startExample {
+        Issue.record("A document cannot launch the offline flow.")
+        return folder
+      }
+      #expect(model.running == nil)
+    }
+    #expect(await fixture.store.reads == 0)
+    #expect(await fixture.client.requests == 0)
+  }
+
+  @Test func cancelledBeforeRead() async throws {
+    let fixture = try Fixture()
+    defer { try? fixture.clean() }
+    let model = fixture.workspace
+    model.select([fixture.url])
+    model.confirmed(try #require(model.review()))
+    model.cancel()
+    await model.running?.value
+    #expect(model.notice != nil)
+    #expect(model.result == nil)
+    #expect(await fixture.store.reads == 0)
+    #expect(await fixture.client.requests == 0)
+  }
+}

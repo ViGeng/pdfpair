@@ -1,0 +1,77 @@
+# Changelog
+
+## Package baseline | 2026-12-26 01:25 UTC
+
+The first step establishes independent module boundaries for parallel work. The package now defines contracts and empty targets without external dependencies.
+
+## Native app and packaging | 2026-12-26 01:32 UTC
+
+The app slice adds Finder intake, explicit consent, local Keychain controls, exclusive output creation and a synthetic example. Nine tests passed with doubles. A disposable ZIP and disk image passed verification. Release packaging stops at the offline demo until integration.
+
+## Release debug information | 2026-12-26 01:33 UTC
+
+The release build omits debug information instead of mapping SDK module paths. The stripped binary passed the path scan and ad hoc signature check without the earlier debug symbol warnings.
+
+## Module integration | 2026-12-26 01:38 UTC
+
+The application now uses DocumentEngine and TUMClient with written-date handling. The input limit matches the engine. Integrated behavior still needs offline verification.
+
+## Consent and connection test | 2026-12-26 01:43 UTC
+
+The shared date parser moved to PairCore. The consent sheet now shows the path and binds the selection revision, file metadata, target and destination. An explicit one-sentence translation probe uses the normal masked request and parser. The Chinese date fallback still needs a separate engine fix.
+
+## Trial checks and guide | 2026-12-26 01:46 UTC
+
+Offscreen captures now cover confirmation, connection checks, first use, oversized input and the actual demo. The guide covers installation and trust limits. The release script includes the guide and refuses a demo with rendering warnings.
+
+## Transport review | 2026-12-26 01:47 UTC
+
+The invoice-label and payment-direction checks are integrated. All 29 transport tests passed. Two additional app tests verified cancellation during delivery and proved the connection check works with the selected file removed in both languages.
+
+## Offline picker consent | 2026-12-26 01:48 UTC
+
+The offline entry point only accepts the example. Folder selection now rejects cancellation and any revision change during the modal picker. Tests cover both picker outcomes with intervening Finder opens and reselections.
+
+## Integrated trial 1.0.0 | 2026-12-26 01:49 UTC
+
+The engine now checks localized dates and improves placement of signed amounts and table headers. All 59 Swift tests passed, including both offline demos and 16 full conversion cases with a substituted HTTP sender. Live connectivity and real Keychain access remain unverified.
+
+## Fictional payment notice | 2026-12-26 01:51 UTC
+
+The offline sample now pairs a styled one-page German letter with its translation. Tests verify selectable fictional labels, unchanged credits and amounts, aligned rows, the deadline, a reminder and page numbers. All 59 Swift tests passed with both languages.
+
+## Final offline acceptance | 2026-12-26 01:56 UTC
+
+The trial includes two-column reading order and payment checks scoped to each amount. Both debug and release configurations passed all 63 tests, including 31 transport, 15 PDF engine and 17 app tests. The Chinese guide describes local installation and cleartext consent. Live use remains unverified.
+
+## Page number readability | 2026-12-26 02:08 UTC
+
+The private trial remains at 1.0.0. The renderer now checks the space around isolated right-aligned page numbers before restoring their original type size. A regression test covers clear and obstructed footers.
+
+## Lab HTTP connection | 2026-12-29 13:13 UTC
+
+The plan was to keep the existing llama.cpp HTTP endpoint and prevent the automatic HTTPS upgrade observed on the trial Mac. Version 1.0.0 build 2 uses system libcurl for the fixed TUM destination and retains the confirmation sheets. It refuses redirects and skips proxies. The old ATS exception was removed.
+
+All 69 tests passed in Debug and Release. Debug used a separate SwiftPM native build directory after the SDK cache stalled. The native Release test runner opened the app instead of executing tests. The default Release runner passed in a fresh scratch directory. The signed local app produced both offline demos, and its settings sheet displayed the expected endpoint after installation. An empty request from the transport returned HTTP 401 without a credential. Authenticated inference remains unverified.
+
+## File review and translation safeguards | 2026-12-29 14:01 UTC
+
+The plan was to reproduce Finder metadata changes, keep the full refund letter translatable and reject reversed payments. Version 1.0.0 build 3 checks the file write generation before presenting consent and still rejects changes during confirmation. It recognizes standalone addresses, formal names and short measurements. It also protects month and year pairs, renders common percentile headings locally and checks refund direction and negative payment obligations.
+
+All 81 tests passed in both Debug and Release. The installed binary matched the signed local build, and the two packaged examples rendered successfully. Offline replay used the eight original synthetic PDFs and reconstructed translations from the previous trial. It produced 14 files with 22 paired pages. Both pure scans stopped as expected. The live run reached a macOS Keychain prompt before the desktop locked, so the new model instructions and full Finder workflow still need an authenticated retest. The local comparison report is in `output/pdf/PDFPair-QA-build3/index.html`.
+
+## Live translation and letterhead preservation | 2026-12-29 14:35 UTC
+
+The plan was to repeat the eight-document trial through the installed app after authorization and check the results against the originals. Build 3 passed the file review checks, but the Chinese appointment failed validation three times. Both languages translated the invoice issuer as a common noun. A separate payment instruction also failed validation in isolation.
+
+Version 1.0.0 build 4 preserves short letterheads above larger titles and accepts unchanged short names containing common German connectors. The client formats an exact transfer request with an optional payment reference locally. Regression tests cover the letterhead layout and ensure that conditions and exceptions remain in the translation path.
+
+All 85 tests passed in both Debug and Release. The installed app saved 12 translations on the first attempt through TUM. The Chinese refund letter and the English appointment each passed after one retry. Both image-only tests stopped as expected. All 16 first opens changed the file status timestamp without triggering a false alert. A metadata edit while the confirmation sheet was open stopped the operation, and retrying kept the same selection.
+
+The 14 exports contain 22 paired pages. PDFKit and Poppler rendered every page, and Ghostscript passed strict checks. The pypdf reader reported zero offsets for some cross-reference entries. A playback order sentence remains ambiguous, and one Chinese heading varies across pages. The local evidence and comparisons are in `output/pdf/PDFPair-QA-build4/index.html`.
+
+## Public source for build 4 | 2026-12-29 14:44 UTC
+
+The plan was to publish the tested application source while keeping the lab address and local evaluation files private. The public build rejects requests to its placeholder destination. An authorized build can include a single address from a local header that Git ignores.
+
+The clean public source passed 86 tests in both Debug and Release. The Release executable produced both offline demos. The configured local build passed the Debug suite and retained the destination used by the installed app. The public repository excludes the private development history and local test outputs.
