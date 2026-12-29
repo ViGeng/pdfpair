@@ -144,10 +144,10 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
                 blocks.map(\.id),
                 ["Payment", "Balance 123,45 €", String(repeating: "overflow", count: 100), "Name"]))
     }
-    let warnings = output.warnings.joined()
-    for message in ["数字", "排版", "相同", "第 2 页"] { #expect(warnings.contains(message)) }
-    #expect(!warnings.contains("123"))
-    #expect(!warnings.contains("Brief"))
+    #expect(output.warnings.contains(.unsafeLayout(page: 1, count: 1)))
+    #expect(output.warnings.contains(.fieldMismatch(page: 1, count: 1)))
+    #expect(output.warnings.contains(.unchangedText(page: 1, count: 1)))
+    #expect(output.warnings.contains(.noExtractableText(page: 2)))
     let doc = try #require(PDFDocument(data: output.pdf))
     let (_, right) = halves(try #require(doc.page(at: 0)))
     #expect(right.contains("-123,45"))
@@ -174,7 +174,7 @@ func fieldsAndParagraphs(language: TargetLanguage) async throws {
         #expect(blocks.map(\.text) == ["Brief"])
         return ["p1-b1": "Letter"]
     }
-    #expect(output.warnings.contains(where: { $0.contains("批注") }))
+    #expect(output.warnings.contains(.imagesOrAnnotations(page: 1)))
     let result = try #require(PDFDocument(data: output.pdf))
     let (_, right) = halves(try #require(result.page(at: 0)))
     #expect(!right.contains("Outside"))
@@ -318,8 +318,7 @@ func localizedDeadlinesAndMovableFields(language: TargetLanguage) async throws {
         let result = try await convert(source, to: language) { blocks, _ in
             Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), answers))
         }
-        #expect(result.warnings.count == 1)
-        #expect(result.warnings.first?.contains("5 处") == true)
+        #expect(result.warnings == [.fieldMismatch(page: 1, count: 5)])
         let doc = try #require(PDFDocument(data: result.pdf))
         let (_, right) = halves(try #require(doc.page(at: 0)))
         for text in ["18. März 2027", "30. Juni 2027", "−6,70 €", "15.05.2030", "8. März 2027"] {

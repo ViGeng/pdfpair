@@ -4,7 +4,7 @@ import PairCore
 struct SpreadRenderer {
     let layout: PageLayout
     let target: TargetLanguage
-    var warnings = [String]()
+    var warnings = [ConversionWarning]()
     var translated = 0
 
     mutating func draw(_ page: PDFPage, into context: CGContext, answers: [String: String]) throws {
@@ -40,20 +40,20 @@ struct SpreadRenderer {
             || annotations.contains(where: { !crop.contains($0.bounds) })
         {
             try background.paint(in: context)
-            warnings.append("第 \(number) 页含有裁切区域外的内容，左侧已转为图片。")
+            warnings.append(.rasterizedOriginal(page: number))
         } else {
             original(context)
         }
         context.restoreGState()
 
         if layout.blocks.isEmpty {
-            warnings.append("第 \(number) 页没有可提取的正文，右侧保留了原页。")
+            warnings.append(.noExtractableText(page: number))
         } else {
             if layout.uncertain {
-                warnings.append("第 \(number) 页有文字无法可靠定位，请对照原文核实。")
+                warnings.append(.uncertainPosition(page: number))
             }
             if !annotations.isEmpty || Self.hasImages(ref) {
-                warnings.append("第 \(number) 页含有图片或批注，其中的文字未翻译。")
+                warnings.append(.imagesOrAnnotations(page: number))
             }
         }
         let placements = try compose(on: background, answers: answers)
@@ -139,13 +139,13 @@ struct SpreadRenderer {
         }
         for (box, color) in masks { background.erase(box, with: color) }
         if skipped > 0 {
-            warnings.append("第 \(number) 页有 \(skipped) 处文字无法安全排版，已保留原文。")
+            warnings.append(.unsafeLayout(page: number, count: skipped))
         }
         if mismatches > 0 {
-            warnings.append("第 \(number) 页有 \(mismatches) 处译文的日期、数字或编号与原文不符，已保留原文。")
+            warnings.append(.fieldMismatch(page: number, count: mismatches))
         }
         if unchanged > 0 {
-            warnings.append("第 \(number) 页有 \(unchanged) 处译文与原文相同，请核对。")
+            warnings.append(.unchangedText(page: number, count: unchanged))
         }
         return placements
     }

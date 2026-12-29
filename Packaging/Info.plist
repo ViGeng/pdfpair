@@ -2,15 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
-    <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
     <key>CFBundleName</key><string>PDFPair</string>
     <key>CFBundleExecutable</key><string>PDFPair</string>
     <key>CFBundleIdentifier</key><string>com.weigeng.pdfpair</string>
     <key>CFBundleIconFile</key><string>PDFPair.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
-    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleVersion</key><string>5</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleDocumentTypes</key>
@@ -22,7 +22,7 @@
     </dict></array>
     <key>NSServices</key>
     <array><dict>
-        <key>NSMenuItem</key><dict><key>default</key><string>用 PDFPair 翻译 PDF</string></dict>
+        <key>NSMenuItem</key><dict><key>default</key><string>Translate PDF with PDFPair</string></dict>
         <key>NSMessage</key><string>translatePDF</string>
         <key>NSPortName</key><string>PDFPair</string>
         <key>NSSendTypes</key><array><string>public.file-url</string></array>

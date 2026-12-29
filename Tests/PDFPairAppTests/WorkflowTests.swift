@@ -50,7 +50,7 @@ struct StubEngine: PDFEngine {
     let block = TextBlock(id: "a", page: 1, text: "Zahlungshinweis")
     let texts = try await translator.translate([block], target: target, progress: progress)
     guard texts["a"] != nil else { throw PairError.incomplete }
-    return Conversion(pdf: source, warnings: ["此处使用合成测试文件。"])
+    return Conversion(pdf: source, warnings: [.unchangedText(page: 1, count: 1)])
   }
 }
 

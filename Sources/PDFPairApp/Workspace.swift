@@ -15,8 +15,18 @@ final class Workspace {
   let store: any CredentialStore
   let engine: any PDFEngine
   let client: @Sendable (String) throws -> any ModelClient
+  private let preferences: UserDefaults?
+  private static let languageKey = "interfaceLanguage"
+  @ObservationIgnored var onLanguageChange: ((InterfaceLanguage) -> Void)?
+  var language: InterfaceLanguage {
+    didSet {
+      guard oldValue != language else { return }
+      preferences?.set(language.rawValue, forKey: Self.languageKey)
+      onLanguageChange?(language)
+    }
+  }
 
-  private var revision = UUID()
+  private(set) var revision = UUID()
   private(set) var version: FileVersion?
   private(set) var needsCredential = false
   private(set) var source: Source?
@@ -26,38 +36,57 @@ final class Workspace {
   }
   private(set) var progress: PairProgress?
   private(set) var result: URL?
-  private(set) var warnings = [String]()
-  private(set) var failure: String?
-  private(set) var notice: String?
+  private var renderingWarnings = [ConversionWarning]()
+  var warnings: [String] { renderingWarnings.map { $0.message(in: language) } }
+  private var problem: Error?
+  var failure: String? { problem.map { message(for: $0, in: language) } }
+  private var cancelled = false
+  var notice: String? {
+    cancelled ? language.text("Cancelled. No new file was saved.", "已取消，未保存新文件。") : nil
+  }
+  private var rejectedWhileBusy = false
+  var intakeNotice: String? {
+    guard rejectedWhileBusy else { return nil }
+    return language.text(
+      "PDFPair is busy. Open the other PDF again when this task finishes.",
+      "PDFPair 正在处理文件，请稍后重新打开另一份 PDF。")
+  }
   private(set) var isCancelling = false
   private(set) var running: Task<Void, Never>?
   private var current = UUID()
   var busy: Bool { running != nil }
 
   init(
-    engine: any PDFEngine, store: any CredentialStore,
+    engine: any PDFEngine, store: any CredentialStore, preferences: UserDefaults? = nil,
     client: @escaping @Sendable (String) throws -> any ModelClient
   ) {
     self.engine = engine
     self.store = store
     self.client = client
+    self.preferences = preferences
+    language =
+      preferences?.string(forKey: Self.languageKey)
+      .flatMap(InterfaceLanguage.init(rawValue:)) ?? .english
   }
 
   private func clearResult() {
     revision = UUID()
     needsCredential = false
     result = nil
-    warnings = []
-    failure = nil
-    notice = nil
+    renderingWarnings = []
+    problem = nil
+    cancelled = false
     progress = nil
   }
 
   func select(_ urls: [URL]) {
-    guard !busy else { return }
+    guard !busy else {
+      rejectedWhileBusy = true
+      return
+    }
     do { choose(try Source.selected(urls)) } catch {
       reset()
-      failure = message(for: error)
+      problem = error
     }
   }
 
@@ -80,7 +109,7 @@ final class Workspace {
         version = selected
       } catch {
         reset()
-        failure = message(for: error)
+        problem = error
         return
       }
     }
@@ -117,7 +146,7 @@ final class Workspace {
         destination: try Destination(directory))
     } catch {
       if case AppFailure.changed = error { reset() }
-      failure = message(for: error)
+      problem = error
       return nil
     }
   }
@@ -149,7 +178,7 @@ final class Workspace {
     guard revision == review.id, source == review.input, version == review.version,
       target == review.target, directory == review.destination.url
     else {
-      failure = "选择已改变。请核对文件、语言和保存位置，再重新确认。"
+      problem = ReviewFailure.selectionChanged
       return
     }
     let input = review.input
@@ -160,11 +189,12 @@ final class Workspace {
       defer {
         running = nil
         isCancelling = false
+        rejectedWhileBusy = false
       }
       do {
         let data = try await input.read(version: review.version)
         guard (try? Destination(review.destination.url)) == review.destination else {
-          failure = "保存文件夹已改变或无法访问。请重新选择保存位置并确认。"
+          problem = ReviewFailure.folderChanged
           directory = nil
           return
         }
@@ -184,18 +214,18 @@ final class Workspace {
           }
         }
         result = try await Output.publish(
-          output.pdf, in: review.destination, source: input, target: target)
-        warnings = output.warnings
+          output.pdf, in: review.destination, source: input, target: target, language: language)
+        renderingWarnings = output.warnings
       } catch {
         if error is CancellationError || Task.isCancelled {
-          notice = "已取消，未保存新文件。"
+          cancelled = true
         } else {
           if case AppFailure.changed = error {
             if case .file(let url) = input, let original = review.version,
               let current = try? FileVersion.selected(url), original != current,
               original.canReview(current)
             {
-              failure = "确认后文件属性有变化，尚未发送。请点「重试」重新确认。"
+              problem = ReviewFailure.metadataChanged
               return
             }
             source = nil
@@ -203,35 +233,10 @@ final class Workspace {
             directory = nil
           }
           if case AppFailure.credentialMissing = error { needsCredential = true }
-          failure = message(for: error)
+          problem = error
         }
       }
     }
-  }
-}
-
-func message(for error: Error) -> String {
-  switch error {
-  case AppFailure.changed: "无法确认原件仍是所选版本。请重新选择 PDF 并确认。"
-  case AppFailure.selection: "请一次选择一个本地 PDF 文件。"
-  case AppFailure.source: "无法读取原件。请确认文件已下载，并允许读取。"
-  case AppFailure.output: "无法保存。请检查剩余空间，或换一个有写入权限的文件夹。"
-  case AppFailure.example: "示例内容与预译文本不匹配。请检查应用版本。"
-  case AppFailure.credentialMissing: "请先打开「连接设置」，保存 TUM API 密钥。"
-  case AppFailure.credentialAccess: "无法访问钥匙串。请解锁本机钥匙串并允许 PDFPair 访问后重试。"
-  case PairError.unauthorized: "认证失败。请在「连接设置」中替换密钥，确认你有使用权限。"
-  case PairError.unreachable: "无法连接 TUM 服务。请检查内网或 VPN，并确认服务正在运行。"
-  case PairError.timedOut: "连接超时。请检查网络或稍后重试。"
-  case PairError.rateLimited, PairError.server: "服务暂时不可用。请稍后重试。"
-  case PairError.invalidPDF: "无法打开此 PDF。请检查文件是否完整。"
-  case PairError.lockedPDF: "文件受保护。请先使用有权读取的未加密副本。"
-  case PairError.noText: "未找到可翻译的文字。请先检查 PDF 是否包含可读文字。"
-  case PairError.incomplete: "译文不完整。请检查原件中的文字能否选中，再重试。"
-  case PairError.invalidResponse: "译文格式或关键信息未通过检查。请重试，或拆分文档后再试。"
-  case PairError.renderFailed: "无法生成完整 PDF。请检查原件或分成较小的文件重试。"
-  case PairError.tooLarge: "文件、段落过大或回复被截断。请拆分后重试（最多 64 MiB、300 页）。"
-  case PairError.unavailable: "开发版本尚未接入此功能。"
-  default: "操作未完成。请检查文件和连接后重试。"
   }
 }
 
@@ -239,7 +244,7 @@ func message(for error: Error) -> String {
 final class Connection {
   enum Action { case save, remove, test }
   var draft = ""
-  var status = ""
+  private(set) var status = ""
   private(set) var currentAction: Action?
   var working: Bool { currentAction != nil }
   let workspace: Workspace
@@ -248,6 +253,7 @@ final class Connection {
 
   func perform(_ action: Action) async {
     guard !working else { return }
+    let language = workspace.language
     currentAction = action
     status = ""
     defer { currentAction = nil }
@@ -257,27 +263,35 @@ final class Connection {
         let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = ""
         guard !value.isEmpty, value.utf8.allSatisfy({ (33...126).contains($0) }) else {
-          status = "请输入不含空格或换行的有效密钥。"
+          status = language.text(
+            "Enter a valid API key without spaces or line breaks.", "请输入不含空格或换行的有效密钥。")
           return
         }
         try await workspace.store.save(value)
-        status = "已保存到本机钥匙串。尚未测试连接。"
+        status = language.text(
+          "The key is saved in your local keychain. The connection has not been tested.",
+          "已保存到本机钥匙串。尚未测试连接。")
       case .remove:
         draft = ""
         try await workspace.store.remove()
-        status = "本机钥匙串中已无 PDFPair 密钥。"
+        status = language.text(
+          "The local keychain no longer contains a PDFPair key.", "本机钥匙串中已无 PDFPair 密钥。")
       case .test:
         let client = try workspace.client(try await workspace.store.read())
         try Task.checkCancellation()
         try await client.testConnection(target: workspace.target)
-        status = "示例译文通过了格式、日期和金额检查。实际翻译仍需核对。"
+        status = language.text(
+          "The example passed the format, date and amount checks. Verify each translation against the original.",
+          "示例译文通过了格式、日期和金额检查。实际翻译仍需核对。")
       }
     } catch {
       switch error {
-      case is CancellationError: status = "已取消测试。"
+      case is CancellationError: status = language.text("The test was cancelled.", "已取消测试。")
       case PairError.invalidResponse, PairError.incomplete, PairError.tooLarge:
-        status = "已收到回复，但示例译文未通过检查。请稍后重试。"
-      default: status = message(for: error)
+        status = language.text(
+          "The service replied, but the example failed validation. Try again later.",
+          "已收到回复，但示例译文未通过检查。请稍后重试。")
+      default: status = message(for: error, in: language)
       }
     }
   }

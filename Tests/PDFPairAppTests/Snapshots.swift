@@ -6,7 +6,8 @@ import Testing
 @testable import PDFPairApp
 
 @MainActor
-@Test func nativeSnapshots() async throws {
+@Test(arguments: InterfaceLanguage.allCases)
+func nativeSnapshots(_ language: InterfaceLanguage) async throws {
   let _ = NSApplication.shared
   let f = try Fixture()
   defer { try? f.clean() }
@@ -15,6 +16,7 @@ import Testing
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   let model = Workspace(
     engine: liveEngine(), store: f.store, client: { [client = f.client] _ in client })
+  model.language = language
   func capture(_ state: String) throws {
     try render(state, Home(workspace: model).frame(width: 580, height: 485))
   }
@@ -39,27 +41,31 @@ import Testing
       host.cacheDisplay(in: rect, to: bitmap)
       #expect(!window.isVisible)
       let data = try #require(bitmap.representation(using: .png, properties: [:]))
-      let filename = state + (scheme == .light ? "-light.png" : "-dark.png")
+      let filename =
+        language.rawValue + "-" + state + (scheme == .light ? "-light.png" : "-dark.png")
       try data.write(to: folder.appendingPathComponent(filename))
     }
   }
 
   try capture("initial")
+  try render("initial-compact", Home(workspace: model).frame(width: 540, height: 475))
   let oversized = f.folder.appendingPathComponent("Oversized.pdf")
   try Data().write(to: oversized, options: .withoutOverwriting)
   let handle = try FileHandle(forWritingTo: oversized)
   try handle.truncate(atOffset: UInt64(Source.limit + 1))
   try handle.close()
   model.select([oversized])
-  #expect(model.source == nil && model.failure == message(for: PairError.tooLarge))
+  #expect(model.source == nil && model.failure == message(for: PairError.tooLarge, in: language))
   #expect(await f.store.reads == 0)
   try capture("oversized-input")
   model.select([f.url])
   try capture("ready")
   let review = try #require(model.review())
-  try render("consent", ConsentSheet(review: review, target: review.target) {})
-  try render("test-consent", ConsentSheet(review: nil, target: model.target) {})
+  try render("consent", ConsentSheet(review: review, target: review.target, language: language) {})
+  try render("test-consent", ConsentSheet(review: nil, target: model.target, language: language) {})
   model.confirmed(review)
+  model.select([f.url])
+  try render("busy-compact", Home(workspace: model).frame(width: 540, height: 475))
   await model.running?.value
   #expect(model.needsCredential)
   try capture("missing-credential")
@@ -89,6 +95,7 @@ import Testing
   await model.running?.value
   #expect(model.result != nil)
   try capture("completed")
+  try render("completed-compact", Home(workspace: model).frame(width: 540, height: 475))
   model.reset()
   #expect(model.result == nil && model.source == nil)
 }

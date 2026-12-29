@@ -112,7 +112,7 @@ struct Pipeline {
       connection.draft = "1"
       await connection.perform(.save)
       await connection.perform(.test)
-      #expect(connection.status.contains("通过了"))
+      #expect(connection.status.contains("passed"))
       #expect(model.result == nil)
       #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.folder.path).isEmpty)
     }

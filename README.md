@@ -1,23 +1,45 @@
 # PDFPair
 
-PDFPair is a macOS 14+ utility for reading German PDFs alongside Simplified Chinese or English translations. The interface and [quick guide](Guide.zh-Hans.md) are in Simplified Chinese.
+**PDFPair is a PDF translation tool for macOS.** It puts each original page beside its translation in a new PDF, so you can check a deadline, compare a table or look up a phrase without switching windows.
 
-Version 1.0.0 (build 4) distinguishes Finder metadata updates from changes to the selected document on volumes that report a file write generation. The app translates PDFs with extractable text. It leaves images and annotations untranslated. The engine groups clear two-column layouts by column and keeps tables in row order.
+![PDFPair shows a fictional payment notice with the original on the left and the translation on the right.](docs/images/translated-example.png)
+
+The current build translates selectable German text into English or Simplified Chinese. It requires macOS 14 or later. **The public build includes an offline example.** Translating your own documents requires an [authorized lab build](#configure-an-authorized-lab-build).
+
+## Try the offline example
+
+If you have the app, choose **Offline Example**, select a target language and click **Create Offline Example**. Choose a folder, then click **Open Translation**. The example uses a fictional payment notice and a built-in translation. It needs no account or network connection.
+
+To run from source, use a Mac with Swift 6 and the macOS SDK.
+
+```sh
+xcrun swift run PDFPair
+```
+
+The interface starts in English. Use **App language** to switch to **简体中文**. PDFPair remembers your choice. **Translate to** controls the document language independently. The [Simplified Chinese guide](Guide.zh-Hans.md) covers installation and the first translation.
+
+<p>
+  <img src="docs/images/english-light.png" width="49%" alt="The English interface shows the PDF drop area and the translation languages.">
+  <img src="docs/images/chinese-dark.png" width="49%" alt="The Simplified Chinese interface shows the offline example in dark mode.">
+</p>
+
+## Open a PDF from Finder
+
+1. Install [the packaged app](#local-packaging) in Applications and launch it once.
+2. Double-click `Translate PDF.workflow` beside the app in the disk image or extracted ZIP and choose **Install**. You can also copy the workflow to `~/Library/Services/`.
+3. Right-click a single local PDF in Finder and choose **Quick Actions › Translate PDF**. If the action is missing, choose **Customize** under **Quick Actions** and enable **Translate PDF**. Some macOS versions place **Customize** under **More**. [Apple’s Finder guide](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac) describes these controls.
+
+The Quick Action passes the original file path to PDFPair. The app opens for review and defaults to saving next to the original. You can change the folder and target language before clicking **Translate…**. Check the file, server and destination in the confirmation sheet. Selecting the file sends nothing. If a translation is running, wait for it to finish and open the next file again.
+
+You can also use **Services › Translate PDF with PDFPair** or **Open With › PDFPair** without installing the workflow. Finder uses the system language for these menus. Removing `~/Library/Services/Translate PDF.workflow` removes only the Quick Action.
+
+## What to check in a translation
+
+PDFPair keeps the original file intact and numbers new exports when a name is taken. It handles one PDF at a time, up to 64 MiB and 300 pages. The engine reads clear two-column layouts by column and tables by row. Images and annotations remain untranslated. Scans need a selectable text layer.
 
 The engine preserves a short name in a bold, indented letterhead above a larger title near the top left of the page. Other layouts may still send names for translation. The client formats a standard German transfer request locally when the entire block matches the amount and deadline pattern, optionally followed by a payment reference using a document or invoice number. It sends instructions with extra conditions to the model for translation in full.
 
 The client preserves recognized standalone postal lines, formal names and short time or power measurements locally. It formats common percentile headings locally and treats German month and year pairs as a single date. The renderer verifies dates with the same formatter. The client checks the direction of explicit refunds near each amount and tests whether common phrases that remove a payment obligation keep their meaning. These rules cannot establish every role or condition. Treat every result as a reading aid and verify names, recipients, payment direction and deadlines against the source.
-
-## Try PDFPair
-
-The public source builds with the offline demo enabled. The demo renders a fictional payment notice in either target language. It needs no account or network access. Run the following commands on a Mac with Swift 6 and the macOS SDK.
-
-```sh
-xcrun swift build
-xcrun swift run PDFPair
-```
-
-Choose **离线示例 · 无需密钥**, select a language and click **生成离线示例**. To use Finder Services, install a packaged copy and launch it once. In Finder, right-click one PDF, open **Services** and choose **用 PDFPair 翻译 PDF**. The app opens the selected file for review.
 
 ## Configure an authorized lab build
 
@@ -25,7 +47,7 @@ The repository omits the private server address. The default destination is `htt
 
 ## Privacy and ownership
 
-The app handles a single PDF at a time. Finder Services, Open With, drag and drop, and the file picker only change the selection. Before showing the confirmation sheet, the app checks the file again. It accepts a change to the status timestamp alone only if the file identity, size, modification time and nonzero write generation still match. If the volume cannot supply a write generation, the full timestamps must match.
+Opening or dropping a PDF only changes the selection. Before showing the confirmation sheet, the app checks the file again. It accepts a change to the status timestamp alone only if the file identity, size, modification time and nonzero write generation still match. If the volume cannot supply a write generation, the full timestamps must match.
 
 Confirmation binds to the displayed source path, selection revision, file version, language and destination. The app checks the regular file descriptor before and after reading, refuses replacement links and verifies the path again. A metadata change after review stops the operation before any upload. If the content checks still match, the user can confirm again without picking the file again. The app reads the selected document only after confirmation and caps it at 64 MiB and 300 pages. It publishes a private temporary file with an exclusive rename relative to the verified folder descriptor. Collisions receive numbered suffixes. A failed save requires another run and confirmation. Cancellation cannot recall data already sent, and a completed rename is final.
 
@@ -44,17 +66,18 @@ xcrun swift build
 xcrun swift test
 xcrun swift test -c release
 xcrun swift-format lint --strict --recursive Sources/PDFPairApp Tests/PDFPairAppTests Packaging/Icon.swift
-plutil -lint Packaging/Info.plist
+plutil -lint Packaging/Info.plist Packaging/*.lproj/ServicesMenu.strings
+plutil -lint "Packaging/Translate PDF.workflow/Contents/"{Info.plist,document.wflow}
 bash -n Packaging/build.sh
 ```
 
-Tests use synthetic data, injected memory stores and test doubles. Transport tests also bind a temporary listener to IPv4 loopback to exercise real HTTP requests without contacting the lab. The end-to-end app tests replace only HTTP delivery, check both output languages, cancel during a request and run the connection test with the selected file removed. The app snapshot test renders invisible native views under `.build/app-snapshots`. These are UI fixtures, not proof of Finder registration or server connectivity. Test Finder activation, keyboard navigation and VoiceOver manually on an authorized Mac. An ad hoc build may require renewed permission for the local Keychain after an update.
+Tests use synthetic data, injected memory stores and test doubles. Transport tests also bind a temporary listener to IPv4 loopback to exercise real HTTP requests without contacting the lab. The end-to-end app tests replace only HTTP delivery, check both output languages, cancel during a request and run the connection test with the selected file removed. The snapshot test renders both interface languages in light and dark appearances under `.build/app-snapshots`. The Quick Action tests substitute a recording command for the app launcher. They check the original path and reject invalid selections without activating Finder. Test Finder activation, keyboard navigation and VoiceOver manually on an authorized Mac. An ad hoc build may require renewed permission for the local Keychain after an update.
 
-The local build 4 trial used the installed app and the TUM service with eight synthetic German PDFs in both languages. Twelve translations passed on the first attempt. The English appointment and Chinese refund letter each needed one retry. Both attempts on the image-only document stopped as expected. None of the 16 initial opens produced a false file-change alert. The local comparison report and test PDFs are excluded from the repository.
+The [changelog](CHANGELOG.md) records the manual Finder check for the build 5 workflow. The earlier build 4 trial used the installed app and the TUM service with eight synthetic German PDFs in both languages. Twelve translations passed on the first attempt. The English appointment and Chinese refund letter each needed one retry. Both attempts on the image-only document stopped as expected. None of the 16 initial opens produced a false file-change alert. The local comparison report and test PDFs are excluded from the repository.
 
 ## Local packaging
 
-From the repository root, run `Packaging/build.sh "$PWD/dist"` with a fresh destination. The script builds for the current Mac architecture, strips debug information, checks for development paths, generates the icon, signs ad hoc and tests both demo languages. It verifies the disk image and the signature of a ZIP round trip. It emits the local app, a drag-to-Applications DMG, a ZIP, SHA-256 checksums and the Chinese guide. The local trial targets Apple silicon. The process does not install or notarize the app. Gatekeeper may block an unnotarized copy. Do not weaken system protections.
+From the repository root, run `Packaging/build.sh "$PWD/dist"` with a fresh destination. The script builds for the current Mac architecture, strips debug information, checks for development paths, generates the icon, signs ad hoc and tests both demo languages. The DMG and ZIP both include PDFPair.app and the optional Translate PDF workflow. The script verifies the disk image, checks the extracted app signature and compares the extracted workflow with the original. It also writes SHA-256 checksums and the Chinese guide. The local trial targets Apple silicon. The process does not install or notarize the app. Gatekeeper may block an unnotarized copy. Do not weaken system protections.
 
 The diagnostic mode refuses a demo with any rendering warning and writes a PDF only to redirected standard output. It accepts exactly `zh` or `en`, with no input file or authentication argument. It bypasses GUI registration, Keychain and model construction. Use a fresh directory to protect existing files.
 

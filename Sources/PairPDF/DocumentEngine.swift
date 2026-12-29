@@ -57,7 +57,7 @@ public struct DocumentEngine: PDFEngine {
         guard let consumer = CGDataConsumer(data: data),
             let context = CGContext(consumer: consumer, mediaBox: nil, nil)
         else { throw PairError.renderFailed }
-        var warnings = [String]()
+        var warnings = [ConversionWarning]()
         var translated = 0
         progress(.rendering(completed: 0, total: count))
         for (index, layout) in pages.enumerated() {

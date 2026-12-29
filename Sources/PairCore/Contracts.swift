@@ -40,12 +40,22 @@ package enum ConnectionSample {
     package static let sentence = "Bitte überweisen Sie bis zum 15. Mai 2030 genau 48,50 EUR."
 }
 
+/// Warnings carry one-based page numbers and counts without any document text.
+public enum ConversionWarning: Equatable, Sendable {
+    case rasterizedOriginal(page: Int)
+    case noExtractableText(page: Int)
+    case uncertainPosition(page: Int)
+    case imagesOrAnnotations(page: Int)
+    case unsafeLayout(page: Int, count: Int)
+    case fieldMismatch(page: Int, count: Int)
+    case unchangedText(page: Int, count: Int)
+}
+
 public struct Conversion: Sendable {
     public let pdf: Data
-    /// Warnings are user-facing Simplified Chinese and must contain no document text.
-    public let warnings: [String]
+    public let warnings: [ConversionWarning]
 
-    public init(pdf: Data, warnings: [String] = []) {
+    public init(pdf: Data, warnings: [ConversionWarning] = []) {
         self.pdf = pdf
         self.warnings = warnings
     }

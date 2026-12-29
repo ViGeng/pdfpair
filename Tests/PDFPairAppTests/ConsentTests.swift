@@ -36,7 +36,7 @@ struct ConsentTests {
     try markUsed(fixture.url)
     model.confirmed(review)
     await model.running?.value
-    #expect(model.failure?.contains("重新确认") == true)
+    #expect(model.failure == message(for: ReviewFailure.metadataChanged))
     #expect(model.source == .file(fixture.url))
     #expect(model.directory == fixture.folder)
     #expect(await fixture.store.reads == 0)
@@ -131,7 +131,7 @@ struct ConsentTests {
     if mutation == .replaceDirectory {
       #expect(model.source == .file(url))
       #expect(model.directory == nil)
-      #expect(model.failure?.contains("保存文件夹") == true)
+      #expect(model.failure == message(for: ReviewFailure.folderChanged))
       #expect(model.review() == nil)
     }
     #expect(await fixture.store.reads == 0)

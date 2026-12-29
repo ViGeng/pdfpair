@@ -21,6 +21,8 @@ install -m 755 "$bin/PDFPair" "$binary"
 xcrun strip -S "$binary"
 plutil -lint Packaging/Info.plist
 cp Packaging/Info.plist "$app/Contents/"
+plutil -lint Packaging/*.lproj/ServicesMenu.strings
+cp -R Packaging/*.lproj "$app/Contents/Resources/"
 xcrun swift -swift-version 6 Packaging/Icon.swift "$stage/PDFPair.iconset"
 iconutil -c icns "$stage/PDFPair.iconset" -o "$app/Contents/Resources/PDFPair.icns"
 if LC_ALL=C grep -aq '/Users/' "$binary"; then
@@ -36,15 +38,21 @@ for target in zh en; do
     [[ $(head -c 5 "$stage/$target.pdf") == '%PDF-' ]]
 done
 mkdir "$stage/out"
-ditto -c -k --norsrc --keepParent "$app" "$stage/out/PDFPair.zip"
+workflow="Translate PDF.workflow"
+plutil -lint "Packaging/$workflow/Contents/Info.plist" "Packaging/$workflow/Contents/document.wflow" \
+    "Packaging/$workflow/Contents/Resources/"*.lproj/ServicesMenu.strings
+ditto --norsrc "Packaging/$workflow" "$disk/$workflow"
+ditto -c -k --norsrc "$disk" "$stage/out/PDFPair.zip"
 ln -s /Applications "$disk/Applications"
 hdiutil create -quiet -volname PDFPair -fs HFS+ -format UDZO -srcfolder "$disk" "$stage/out/PDFPair.dmg"
 hdiutil verify "$stage/out/PDFPair.dmg"
 ditto -x -k "$stage/out/PDFPair.zip" "$stage/check"
 codesign --verify --deep --strict --verbose=2 "$stage/check/PDFPair.app"
+diff -r "$disk/$workflow" "$stage/check/$workflow"
 (cd "$stage/out" && shasum -a 256 PDFPair.dmg PDFPair.zip > SHA256SUMS)
 cp Guide.zh-Hans.md "$stage/out/"
 mkdir "$destination"
 cp "$stage/out/"* "$destination/"
 ditto --norsrc "$app" "$destination/PDFPair.app"
+ditto --norsrc "$disk/$workflow" "$destination/$workflow"
 codesign --verify --deep --strict "$destination/PDFPair.app"

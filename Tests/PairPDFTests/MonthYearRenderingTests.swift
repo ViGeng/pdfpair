@@ -21,8 +21,7 @@ func monthYearRenderingRejectsMissingOrChangedMonths(_ target: TargetLanguage) a
         [("Stadtteilzeitung / Mai 2027", 25, 210), ("Stadtteilzeitung / Juni 2027", 25, 155)]
     ])
     let result = try await DocumentEngine().convert(source, target: target, translator: IssueTranslator()) { _ in }
-    #expect(result.warnings.count == 1)
-    #expect(result.warnings.first?.contains("1 处译文的日期") == true)
+    #expect(result.warnings == [.fieldMismatch(page: 1, count: 1)])
     let document = try #require(PDFDocument(data: result.pdf))
     let page = try #require(document.page(at: 0))
     let bounds = page.bounds(for: .mediaBox)

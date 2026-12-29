@@ -75,3 +75,11 @@ The 14 exports contain 22 paired pages. PDFKit and Poppler rendered every page, 
 The plan was to publish the tested application source while keeping the lab address and local evaluation files private. The public build rejects requests to its placeholder destination. An authorized build can include a single address from a local header that Git ignores.
 
 The clean public source passed 86 tests in both Debug and Release. The Release executable produced both offline demos. The configured local build passed the Debug suite and retained the destination used by the installed app. The public repository excludes the private development history and local test outputs.
+
+## Finder Quick Action and bilingual interface | 2026-12-29 15:23 UTC
+
+The plan was to open a single original PDF from Finder’s Quick Actions menu, add English and Simplified Chinese controls, and show what PDFPair produces. Version 1.0.0 build 5 packages an optional Automator workflow beside the app. The interface defaults to English and remembers its language independently of the translation target. The README now includes native screenshots and a rendered offline example. Issue [#4](https://github.com/ViGeng/pdfpair/issues/4) tracks the proposed translation-only export. The current renderer still exports side-by-side pages.
+
+On macOS 26.7.3, the tester copied `Translate PDF.workflow` to `~/Library/Services`, refreshed Services and confirmed that **Translate PDF** was enabled under **Quick Actions › Customize**. It appeared directly under **Quick Actions** in Finder’s right-click menu. The installed build 4 received `Invoice 账单 1.pdf` in its existing process and `Notice 测试 2.pdf` after a cold launch. Both selections showed the original directory. Neither created a file. The check stopped before translation and left the installed app unchanged.
+
+An isolated public build passed all 93 tests in both Debug and Release. The tests cover the workflow’s arguments, failed launches, Services and Open With delivery, busy feedback and consent. The native views rendered in both interface languages and appearances. The build 5 disk image, ZIP round trip, app signature and both offline exports passed verification. A clean installation of build 5 and authenticated translation were outside this check.

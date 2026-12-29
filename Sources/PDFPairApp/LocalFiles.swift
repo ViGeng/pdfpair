@@ -99,10 +99,10 @@ enum Source: Equatable, Sendable {
   case file(URL)
   case example
 
-  var name: String {
+  func name(in language: InterfaceLanguage) -> String {
     switch self {
     case .file(let url): return url.lastPathComponent
-    case .example: return "示例 · 德语付款通知"
+    case .example: return language.text("Example · German payment notice", "示例 · 德语付款通知")
     }
   }
 
@@ -113,9 +113,9 @@ enum Source: Equatable, Sendable {
 
   static let limit = 64 * 1024 * 1024
 
-  var path: String {
+  func path(in language: InterfaceLanguage) -> String {
     if case .file(let url) = self { return url.path(percentEncoded: false) }
-    return name
+    return name(in: language)
   }
 
   static func selected(_ urls: [URL]) throws -> Source {
@@ -157,7 +157,8 @@ enum Source: Equatable, Sendable {
 enum Output {
   /// Stage privately in the destination directory. Publication is the cancellation cutoff.
   static func publish(
-    _ data: Data, in destination: Destination, source: Source, target: TargetLanguage
+    _ data: Data, in destination: Destination, source: Source, target: TargetLanguage,
+    language: InterfaceLanguage = .english
   )
     async throws -> URL
   {
@@ -178,7 +179,7 @@ enum Output {
       try file.close()
     } catch { throw AppFailure.output }
 
-    let stem = (source.name as NSString).deletingPathExtension
+    let stem = (source.name(in: language) as NSString).deletingPathExtension
     var shortened = ""
     for character in stem {
       if shortened.utf8.count + character.utf8.count > 180 { break }

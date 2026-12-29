@@ -8,21 +8,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   init(workspace: Workspace) { self.workspace = workspace }
 
-  func applicationDidFinishLaunching(_ notification: Notification) {
+  static func menu(in language: InterfaceLanguage) -> NSMenu {
     let main = NSMenu()
     let app = main.addItem(withTitle: "PDFPair", action: nil, keyEquivalent: "")
     let menu = NSMenu()
     menu.addItem(
-      withTitle: "隐藏 PDFPair", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+      withTitle: language.text("Hide PDFPair", "隐藏 PDFPair"),
+      action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     menu.addItem(
-      withTitle: "退出 PDFPair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+      withTitle: language.text("Quit PDFPair", "退出 PDFPair"),
+      action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     app.submenu = menu
-    let edit = main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "")
-    let editing = NSMenu(title: "编辑")
-    editing.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-    editing.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    let edit = main.addItem(withTitle: language.text("Edit", "编辑"), action: nil, keyEquivalent: "")
+    let editing = NSMenu(title: edit.title)
+    editing.addItem(
+      withTitle: language.text("Paste", "粘贴"), action: #selector(NSText.paste(_:)),
+      keyEquivalent: "v")
+    editing.addItem(
+      withTitle: language.text("Select All", "全选"), action: #selector(NSText.selectAll(_:)),
+      keyEquivalent: "a")
     edit.submenu = editing
-    NSApp.mainMenu = main
+    return main
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    NSApp.mainMenu = Self.menu(in: workspace.language)
+    workspace.onLanguageChange = { NSApp.mainMenu = Self.menu(in: $0) }
 
     let view = NSHostingController(rootView: Home(workspace: workspace))
     let window = NSWindow(contentViewController: view)
@@ -36,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func present() {
     guard let window else { return }
+    if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate()
   }
@@ -52,9 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func receive(_ urls: [URL]) -> String? {
     // The workspace exists before the window, including on cold Service launches.
     present()
-    guard !workspace.busy else { return "PDFPair 正在处理文件，请稍后重试。" }
     workspace.select(urls)
-    return workspace.failure
+    return workspace.intakeNotice ?? workspace.failure
   }
 
   @objc(translatePDF:userData:error:)
@@ -62,10 +73,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     _ pasteboard: NSPasteboard, userData: String?,
     error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
-    let urls =
-      pasteboard.readObjects(
-        forClasses: [NSURL.self],
-        options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    // Filtering for file URLs can hide a second, unsupported pasteboard item.
+    let urls: [URL]
+    if pasteboard.pasteboardItems?.count == 1 {
+      urls =
+        pasteboard.readObjects(
+          forClasses: [NSURL.self],
+          options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    } else {
+      urls = []
+    }
     if let message = receive(urls) { error.pointee = message as NSString }
   }
 }
